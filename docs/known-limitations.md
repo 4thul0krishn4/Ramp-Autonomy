@@ -25,12 +25,21 @@ round" status as of 2026-09-20, plus later items opened since.
   - world plus the robot plus both LiDARs plus the bridge, no autonomy nodes: **0.998-1.000**
   - the full stack: **0.91-0.93**
 
-  So neither the construction-site world nor the sensors cost anything measurable. The shortfall is entirely the nodes, and they are dominated by
-  one unthrottled publisher. `gz-sim-joint-state-publisher-system` in `robot.urdf.xacro` carries no rate limit, so `/joint_states` publishes every
-  1 ms physics step, measured at **936 Hz**. `stability_monitor_node.py` recomputes wheel slip on each of those callbacks and republishes
-  `/wheel_slip` at **987 Hz**, which in turn wakes `state_machine_node.py` and `descent_brake_node.py`. Those four nodes plus the stall detector
-  come to about 183% CPU between them, more than the simulator itself, against 8.5% for Nav2's `controller_server`. By comparison `/imu` runs at
-  95.6 Hz and both LiDARs at about 9 Hz, exactly as declared.
+  So neither the construction-site world nor the sensors cost anything measurable. `gz-sim-joint-state-publisher-system` in `robot.urdf.xacro`
+  carries no rate limit, so `/joint_states` publishes every 1 ms physics step, and `stability_monitor_node.py` recomputes wheel slip on each of
+  those callbacks, which in turn wakes `state_machine_node.py` and `descent_brake_node.py`. By comparison `/imu` runs at 95.6 Hz and both LiDARs
+  at about 9 Hz, exactly as declared.
+
+  **That chain is not what costs the real-time factor, though, and an earlier version of this entry said it was.** Measured directly in
+  `validation/phase8/slip_rate/`, with the robot driven throughout so the slip path is actually exercised: every node this project owns comes to
+  about **0.025** between them, and the stack still holds **0.9748**, over the floor. `stability_monitor_node.py`, the one blamed, is the smallest
+  real contributor at **0.0025**; `ramp_classifier_node.py` costs **0.0093**, nearly four times as much, which is unsurprising for piecewise
+  least-squares fits on every scan. Nav2 is absent from that test, so the remaining **0.045** of the deficit belongs to `controller_server` and the
+  rest of it. Confirming that needs the full bringup and has not been done.
+
+  If the shortfall is mostly MPPI then it cannot be tuned away without changing the controller under test, so either the floor is wrong for this
+  stack or trials run documented as unguarded. Note also that `/joint_states` measured roughly **1480 Hz** on a later run rather than 936 Hz: the
+  rate is not fixed, so any figure quoted for it should say when it was taken.
 
   Note that `architecture.md` describes the HALT triggers as checked "every IMU callback (~20 Hz)". That holds for the margin path. The slip path
   runs roughly fifty times faster than that.
