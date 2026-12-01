@@ -22,6 +22,11 @@ REQUIRED_COLUMNS = {
     't', 'state', 'margin', 'slip',
     'odom_x', 'odom_y', 'gz_x', 'gz_y',
 }
+# Added by issue #32. Runs recorded before it do not have the column, so it
+# stays optional rather than breaking every CSV already on disk.
+OPTIONAL_COLUMNS = {'stalled'}
+MARGIN_HALT = 0.15
+SLIP_HALT = 0.5
 STATE_COLORS = {
     'APPROACH': '#4C78A8',
     'ASCENT': '#F58518',
@@ -58,6 +63,7 @@ def load_run(csv_path):
         if missing:
             raise ValueError('missing required columns: ' + ', '.join(missing))
 
+        has_stalled = 'stalled' in columns
         rows = []
         for row_number, row in enumerate(reader, start=2):
             if row.get(None):
@@ -74,6 +80,8 @@ def load_run(csv_path):
                 'odom_y': _number(row, 'odom_y', row_number),
                 'gz_x': _number(row, 'gz_x', row_number),
                 'gz_y': _number(row, 'gz_y', row_number),
+                'stalled': (_number(row, 'stalled', row_number)
+                            if has_stalled else math.nan),
             })
 
     if len(rows) < 2:
@@ -115,6 +123,35 @@ def state_segments(rows):
     return segments
 
 
+def halt_triggers(rows, segments):
+    """Which trigger explains each HALT, from the last sample before it.
+
+    The FSM has three: margin below 0.15, slip above 0.5, and motion stall.
+    Naming the one that fired is the first thing anyone asks of the figure.
+    """
+    labelled = []
+    for start, end, state in segments:
+        if state != 'HALT':
+            continue
+        before = [row for row in rows if row['t'] < start]
+        if not before:
+            labelled.append((start, end, 'no prior sample'))
+            continue
+        row = before[-1]
+        causes = []
+        if math.isfinite(row['margin']) and row['margin'] < MARGIN_HALT:
+            causes.append('margin')
+        if math.isfinite(row['slip']) and row['slip'] > SLIP_HALT:
+            causes.append('slip')
+        if math.isfinite(row['stalled']) and row['stalled'] >= 1:
+            causes.append('stall')
+        if not causes:
+            causes.append('unexplained' if math.isfinite(row['stalled'])
+                          else 'stall not recorded')
+        labelled.append((start, end, '+'.join(causes)))
+    return labelled
+
+
 def align_position_origins(rows, truth_key, estimate_key):
     """Shift the estimate onto the truth's initial origin, preserving drift."""
     truth = [row[truth_key] for row in rows]
@@ -137,8 +174,16 @@ def plot_run(csv_path, output_path):
     truth_x, estimate_x = align_position_origins(rows, 'gz_x', 'odom_x')
     truth_y, estimate_y = align_position_origins(rows, 'gz_y', 'odom_y')
 
-    figure, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-    position_ax, margin_ax, slip_ax = axes
+    has_stall = any(math.isfinite(row['stalled']) for row in rows)
+    if has_stall:
+        figure, axes = plt.subplots(
+            4, 1, figsize=(12, 10.5), sharex=True,
+            gridspec_kw={'height_ratios': [3, 2, 2, 1]})
+        position_ax, margin_ax, slip_ax, stall_ax = axes
+    else:
+        figure, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
+        position_ax, margin_ax, slip_ax = axes
+        stall_ax = None
 
     position_ax.plot(time_s, truth_x,
                      label='Ground truth x', color='#1F77B4')
@@ -164,8 +209,16 @@ def plot_run(csv_path, output_path):
     slip_ax.axhline(0.5, color='#D62728', linestyle=':',
                     label='HALT threshold (0.5)')
     slip_ax.set_ylabel('Wheel slip')
-    slip_ax.set_xlabel('Elapsed time (s)')
     slip_ax.legend(loc='upper left')
+
+    if stall_ax is not None:
+        stall_ax.step(time_s, [row['stalled'] for row in rows], where='post',
+                      label='Motion stalled', color='#8C564B')
+        stall_ax.set_ylim(-0.15, 1.15)
+        stall_ax.set_yticks([0, 1])
+        stall_ax.set_ylabel('Stalled')
+        stall_ax.legend(loc='upper left')
+    (stall_ax or slip_ax).set_xlabel('Elapsed time (s)')
 
     states = []
     fallback_colors = plt.get_cmap('tab20').colors
@@ -179,6 +232,11 @@ def plot_run(csv_path, output_path):
         alpha = 0.18 if state == 'HALT' else 0.08
         for axis in axes:
             axis.axvspan(start, end, color=color, alpha=alpha, linewidth=0)
+
+    for start, end, cause in halt_triggers(rows, state_segments(rows)):
+        position_ax.annotate(
+            cause, xy=((start + end) / 2, 1.005), xycoords=('data', 'axes fraction'),
+            ha='center', va='bottom', fontsize=7.5, color='#E45756', rotation=90)
 
     state_handles = [
         Patch(

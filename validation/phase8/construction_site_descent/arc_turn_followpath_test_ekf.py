@@ -39,7 +39,7 @@ from action_msgs.msg import GoalStatus
 from nav2_msgs.action import FollowPath
 from nav_msgs.msg import Path, Odometry
 from geometry_msgs.msg import PoseStamped, Twist
-from std_msgs.msg import String, Float32
+from std_msgs.msg import String, Float32, Bool
 from sensor_msgs.msg import Imu
 
 OUT_CSV = sys.argv[1] if len(sys.argv) > 1 else '/tmp/site_traversal7.csv'
@@ -188,10 +188,16 @@ class Test(Node):
         self.t0 = time.time()
         self.last_gz_poll = -999.0
         self.last_gz = None
+        self.stalled = False
         self.create_subscription(Imu, '/imu', self._on_imu, 20)
         self.create_subscription(String, '/ramp_state', self._on_state, 10)
         self.create_subscription(Float32, '/stability_margin', self._on_margin, 10)
         self.create_subscription(Float32, '/wheel_slip', self._on_slip, 10)
+        # The FSM's third HALT trigger. Recorded because the other two,
+        # margin and slip, sat far from their thresholds at every HALT in
+        # run12_regression, so the CSV could not say why the robot stopped.
+        # See issue #32.
+        self.create_subscription(Bool, '/motion_stalled', self._on_stalled, 10)
         # v7: reads the EKF-fused estimate (/odometry/filtered) instead of
         # raw /odom - matches what controller_server itself now uses
         # (nav2_params.yaml's odom_topic) for this test's own bookkeeping.
@@ -241,6 +247,9 @@ class Test(Node):
     def _on_verified_progress(self, msg):
         self.verified_progress_m = msg.data
         self.verified_progress_received = True
+
+    def _on_stalled(self, msg):
+        self.stalled = bool(msg.data)
 
     def wait_for_odom(self, timeout=15.0):
         """A fresh node's /odometry/filtered and /verified_progress_m
@@ -292,7 +301,8 @@ class Test(Node):
         gz = self.last_gz
         row = {'t': round(t, 2), 'tag': tag, 'state': self.state, 'pitch': round(self.pitch, 2),
                'margin': round(self.margin, 3), 'slip': round(self.slip, 3),
-               'odom_x': round(self.odom_x, 3), 'odom_y': round(self.odom_y, 3)}
+               'odom_x': round(self.odom_x, 3), 'odom_y': round(self.odom_y, 3),
+               'stalled': int(self.stalled)}
         if gz:
             row['gz_x'], row['gz_y'], row['gz_z'] = (round(v, 3) for v in gz)
         self.rows.append(row)
@@ -495,7 +505,7 @@ def main():
         node.descent_active = False
 
     with open(OUT_CSV, 'w', newline='') as f:
-        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z']
+        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z', 'stalled']
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         for row in node.rows:
