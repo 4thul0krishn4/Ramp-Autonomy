@@ -14,44 +14,43 @@ round" status as of 2026-09-20, plus later items opened since.
 - **The HALT/recovery push loop.** Every state change while the robot is moving pushes a new MPPI parameter profile and resets the optimizer.
   Under load, a HALT recovery can trigger a state change that re-triggers the condition that caused the HALT, observed once as a 75-HALT thrash
   (84 `halt_mode`/`flat_mode` push pairs in one run). Understood, not fixed.
-- **Real-time factor headroom is thin on the full autonomous stack**, roughly 7% (mean 0.93 whole-stack; a heavy measurement probe alone costs
-  about 0.05 of it). The clean-host guard's low-real-time-factor threshold is configurable (`HG_LOW_RTF`) specifically because this margin is
-  thinner than the guard's original calibration assumed.
-- **The clean-host guard refuses guarded trials on commodity hardware, and the cost is this project's own nodes rather than the world.**
-  `harness_guard.py`'s `MIN_RTF` is a hard gate of 0.95, checked before every guarded trial. Measured on a 12-core laptop with an RTX 3050, on
-  mains power: roughly **0.91-0.93 headless** and roughly **0.70 with the Gazebo GUI running**, so a guarded trial aborts immediately with
-  `HARNESS GUARD FAILED - DO NOT RUN THE TRIAL`. The ablation, server only unless stated:
-  - world alone, no robot and no sensors: **0.99-1.00**
-  - world plus the robot plus both LiDARs plus the bridge, no autonomy nodes: **0.998-1.000**
-  - the full stack: **0.91-0.93**
+- **The real-time factor deficit is the construction site, not the stack.** `harness_guard.py`'s `MIN_RTF` is a hard gate of 0.95, checked before
+  every guarded trial. Measured on a 12-core laptop with an RTX 3050, on mains power, with the real bringup:
+  - `world:=sharp`, full stack, MPPI optimizing throughout: **0.9950** (0.9938-0.9969 over three windows). Idle, **0.9961**.
+  - `world:=construction_site`, full stack, idle: **0.9428** (0.9402-0.9464).
 
-  So neither the construction-site world nor the sensors cost anything measurable. `gz-sim-joint-state-publisher-system` in `robot.urdf.xacro`
-  carries no rate limit, so `/joint_states` publishes every 1 ms physics step, and `stability_monitor_node.py` recomputes wheel slip on each of
-  those callbacks, which in turn wakes `state_machine_node.py` and `descent_brake_node.py`. By comparison `/imu` runs at 95.6 Hz and both LiDARs
-  at about 9 Hz, exactly as declared.
+  So the floor is cleared on the ramp worlds and missed on the construction site, 0.053 apart on the same host.
 
-  **That chain is not what costs the real-time factor, though, and an earlier version of this entry said it was.** Measured directly in
-  `validation/phase8/slip_rate/`, with the robot driven throughout so the slip path is actually exercised: every node this project owns comes to
-  about **0.025** between them, and the stack still holds **0.9748**, over the floor. `stability_monitor_node.py`, the one blamed, is the smallest
-  real contributor at **0.0025**; `ramp_classifier_node.py` costs **0.0093**, nearly four times as much, which is unsurprising for piecewise
-  least-squares fits on every scan. Nav2 is absent from that test, so the remaining **0.045** of the deficit belongs to `controller_server` and the
-  rest of it. Confirming that needs the full bringup and has not been done.
+  **Two earlier versions of this entry were wrong about why.** The first blamed this project's own nodes, "dominated by one unthrottled
+  publisher", meaning the `/joint_states` to `/wheel_slip` chain. The second, after that was measured and failed, blamed `controller_server`.
+  Neither survives measurement: removing all four Nav2 nodes in place recovers **0.0031**, MPPI optimizing costs about **0.001**, and the
+  ground-truth poller that guarded trials carry costs about **0.0003**. Full working in `validation/phase8/slip_rate/`.
 
-  If the shortfall is mostly MPPI then it cannot be tuned away without changing the controller under test, so either the floor is wrong for this
-  stack or trials run documented as unguarded. Note also that `/joint_states` measured roughly **1480 Hz** on a later run rather than 936 Hz: the
-  rate is not fixed, so any figure quoted for it should say when it was taken.
+  The world itself is free on both (**1.0000** on the construction site with no robot and no nodes), which the earlier version of this entry
+  already had right. The cost appears only once something processes the scene. `ramp_classifier_node` costs **0.0183** on the construction site against
+  **0.0035** on sharp, measured three samples per condition with non-overlapping bands on the former and overlapping bands on the latter. It
+  runs piecewise least-squares fits on every scan, and the construction site puts props in front of the LiDARs where the ramp world leaves
+  open space - that mechanism is the obvious reading but was not itself measured. Perception does not account for all 0.053 alone; the other
+  nodes were not separated individually on that world.
 
-  Note that `architecture.md` describes the HALT triggers as checked "every IMU callback (~20 Hz)". That holds for the margin path. The slip path
-  runs roughly fifty times faster than that.
+  The practical consequences: guarded trials pass on the ramp worlds, including [#28](https://github.com/skunal3318/Ramp-Autonomy/issues/28);
+  guarded trials on the construction site cannot pass `verify()` at all, since `MIN_RTF` is a module constant with no environment override,
+  which blocks the re-record [#32](https://github.com/skunal3318/Ramp-Autonomy/issues/32) needs. [#5](https://github.com/skunal3318/Ramp-Autonomy/issues/5)
+  is the issue that owns the remedy, and it is framed around making the world cheaper when the largest identified contributor is a subscriber.
 
-  Two things that do **not** fix it, both tried: `HG_LOW_RTF`, which relaxes only the health monitor's in-run clause while `MIN_RTF` is a separate
-  module constant with no environment override; and adding `<update_rate>` to the joint state publisher plugin, which gz-sim appears to ignore
-  (`/joint_states` stayed at 758 Hz and the real-time factor did not move). A real fix has to be subscriber side, and it cannot be a smaller number
-  chosen by eye: `SLIP_HALT_PERSIST_S = 0.25` was calibrated against artefacts observed at the current rate, so changing how often slip is sampled
-  has to be re-validated against `halt_loop`'s own measurements.
+  Note that every earlier figure in `validation/phase8/slip_rate/`, including `attribute_rtf.py`'s per-node ladder, was taken on
+  `ramp_world_sharp`. Those numbers are correct for that world and were being read as though they described the stack generally.
 
-  **Power state matters more than any of this.** The same machine on battery, with the governor at `powersave` and the cores held near 1 GHz against
-  a 4.4 GHz maximum, runs the full stack at **0.48-0.51**. If you report a real-time factor, say whether the machine was plugged in.
+  Two things that do **not** fix it, both tried: `HG_LOW_RTF`, which relaxes only the health monitor's in-run clause while `MIN_RTF` is a
+  separate module constant; and adding `<update_rate>` to the joint state publisher plugin, which gz-sim appears to ignore (`/joint_states`
+  stayed at 758 Hz and the real-time factor did not move). Note also that `/joint_states` measured roughly **1480 Hz** on a later run rather
+  than 936 Hz: the rate is not fixed, so any figure quoted for it should say when it was taken.
+
+  Note that `architecture.md` describes the HALT triggers as checked "every IMU callback (~20 Hz)". That holds for the margin path. The slip
+  path runs roughly fifty times faster than that.
+
+  **Power state matters more than any of this.** The same machine on battery, with the governor at `powersave` and the cores held near 1 GHz
+  against a 4.4 GHz maximum, runs the full stack at **0.48-0.51**. If you report a real-time factor, say whether the machine was plugged in.
 
 ## Standing scope boundaries
 
