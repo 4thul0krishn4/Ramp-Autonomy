@@ -79,8 +79,10 @@ the slide angle of a box on an incline, with the two surfaces deliberately given
 
 - the rule is the **minimum**. Box 0.8 on ramp 0.5 holds at 26° and slides at 27°, bracketing the effective coefficient to
   [0.4877, 0.5095]. The product (0.400) and both means (above 0.63) are excluded.
-- a body with **no `<surface>` block inherits at least 0.9**. With no block at all, on a ramp of 0.9, it holds at 41° and
-  slides at 43°, which is the ramp's own value returned by the minimum.
+- a body with **no `<surface>` block inherits at least 0.966**. Measured against a ramp of `mu` 3.0, high enough that the minimum returns
+  the default itself, an unset box holds at 44° (`tan` 0.9657). A 0.2 m cube tips above 45°, so that is as far as this geometry can probe
+  and the default may be higher. An earlier version of this claimed 0.9 from a run against a 0.9 ramp, where the minimum caps the result at
+  0.9 and the observation carries no information about the default.
 
 The robot's wheel `<collision>` blocks carry no `<surface>` element, so they inherit that default. Every ramp surface in this
 project is authored at 0.45, 0.55 or 0.9, all below it. **So the authored figure is the contact figure in every case**, and the
