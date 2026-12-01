@@ -813,6 +813,23 @@ patch partway down the ramp) would be needed to directly demonstrate
 the intervention branch rather than only its "stays out of the way"
 behavior; not done here.
 
+**Phase 8 follow-up: done, and the answer is a null result.** A 1.0 m
+patch of `mu` 0.35 placed 40% of the way down the ramp, with the robot
+starting at the top so it never has to climb the patch, provokes the
+branch reliably. Three paired descents, brake on against brake off:
+the intervention executed in every braked run and drove the ceiling to
+its 20% floor (`ax_max` 2.0 -> 0.4 m/s^2, 17 changes per run), and the
+descent was the same either way - 19.21 / 19.44 / 19.31 s braked
+against 19.66 / 19.71 s unbraked, peak slip 0.64-1.04 against
+0.68-0.82. One unbraked run of three did fail outright (slip 6.82,
+`controller_server` aborted with `Failed to make progress` at x=4.50),
+which did not reproduce and is recorded rather than claimed.
+
+So the branch works and, at three pairs, does not measurably help. The
+"still in place to intervene if slip does spike" sentence above is now
+tested rather than assumed, and this does not support it. Full method,
+runs and limits in `validation/phase8/slip_patch/`.
+
 ### Task 4: does `/stability_margin` have the same peak-vs-instantaneous blind spot `/wheel_slip` had?
 
 **No - verified by reading the actual event wiring, not just reasoning

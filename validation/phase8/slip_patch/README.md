@@ -1,81 +1,126 @@
 # Testing the descent brake against real slip
 
-Harness for [#28](https://github.com/skunal3318/Ramp-Autonomy/issues/28). Nothing
-has been run yet; this is the world generator and the protocol.
+Answers [#28](https://github.com/skunal3318/Ramp-Autonomy/issues/28).
 
-## Why the existing low-friction worlds do not answer this
+**Result: null.** The brake's intervention branch now executes, and executes
+fully, and the descent is indistinguishable from the unbraked one.
+
+This is the experiment the project's main claim was missing. It does not
+support the claim.
+
+## Why the existing low-friction worlds did not answer this
 
 `ramp_world_sharp_mu025_TESTONLY.sdf` and `ramp_world_sharp_mu030_TESTONLY.sdf`
-drop the friction of the **whole** ramp. That answers a different question. A
-robot that never had traction in the first place will have a bad descent
-whatever the brake does, so the run says nothing about whether the brake
-helped.
+drop the friction of the **whole** ramp, which answers a different question. A
+robot that never had traction will have a bad descent whatever the brake does.
 
-What is actually missing is evidence that the brake's intervention branch does
-any good. The published `ax_max` result was measured on a run where slip never
-crossed `SLIP_BRAKE_THRESHOLD` at all, so the brake correctly did nothing, and
+The published `ax_max` result was taken on a run where slip never crossed
+`SLIP_BRAKE_THRESHOLD`, so the brake correctly did nothing, and
 `docs/development-log.md` records it as statistically indistinguishable from
-doing nothing. That is a demonstration of harmlessness, not of effectiveness.
-Two external reviewers reached that same point independently within a day of
-the project going public.
+doing nothing. That was a demonstration of harmlessness, not of effectiveness.
+Two external reviewers reached that point independently within a day of the
+project going public.
 
-So the robot needs to enter the descent with normal traction, build speed, and
-**then** meet a patch.
+So the robot needs to enter the descent with normal traction and **then** meet
+a patch.
 
-## Generating a world
+## What was run
+
+`make_patch_world.py` puts a 1.0 m patch of `mu` 0.35 on the ramp, 40% of the
+way down from the crest, derived from the base world's own `zone_b_ramp` slab
+rather than hardcoded. The ramp is `mu` 0.55.
+
+`descent_run.py` spawns the robot on the exit platform at the top
+(world x=9.0, z=1.23), turns it to face downhill on flat ground, and follows a
+path 7 m down the ramp and out onto the approach slab.
+
+**Descent only, with no ascent first.** The robot never has to climb the patch,
+so the patch `mu` is free of the climbing floor that
+[#3](https://github.com/skunal3318/Ramp-Autonomy/issues/3) brackets at
+(0.35, 0.45]. That is why 0.35 is usable here and would not have been on a
+full ascend-turn-descend cycle.
+
+`run_pair.sh` runs the pair: brake enabled, then `descent_brake_node` killed,
+everything else held constant.
+
+## The runs
+
+Three pairs, back to back on one host, on mains, guard clean throughout
+(`rtf` 0.988 to 0.999, nothing starved, no lost nodes).
+
+| pair | arm | traverse | peak slip | HALTs | ground truth end x | outcome |
+|---|---|---|---|---|---|---|
+| 1 | brake on | 19.21 s | 0.75 | 1 | 2.42 | reached goal |
+| 1 | brake off | 28.20 s | 6.82 | 0 | 4.50 | **aborted, no progress** |
+| 2 | brake on | 19.44 s | 0.64 | 1 | 2.41 | reached goal |
+| 2 | brake off | 19.66 s | 0.68 | 1 | 2.38 | reached goal |
+| 3 | brake on | 19.31 s | 1.04 | 1 | 2.41 | reached goal |
+| 3 | brake off | 19.71 s | 0.82 | 1 | 2.39 | reached goal |
+
+Peak slip is taken from every `/wheel_slip` message during the descent, not
+from the CSV sampling.
+
+## Reading it
+
+**The brake intervened, and intervened to its limit.** All three braked runs
+logged 17 ceiling changes and drove the acceleration ceiling from 100% down to
+its floor of 20%, cutting `ax_max` from 2.0 to 0.4 m/s^2. Slip crossed
+`SLIP_BRAKE_THRESHOLD` (0.25) in every run. That is new: the branch had never
+executed in a published test.
+
+**It changed nothing measurable.** Setting pair 1 aside, braked traverse was
+19.21 / 19.44 / 19.31 s against unbraked 19.66 / 19.71 s, and peak slip was
+0.75 / 0.64 / 1.04 against 0.68 / 0.82. The braked runs are marginally slower
+with marginally more slip, which is noise, not an effect.
+
+**Pair 1 is one occurrence and is not a result.** The unbraked arm hit slip
+6.82, stopped at x=4.50 near the foot of the ramp, and `controller_server`
+aborted with `Failed to make progress` after 28.2 s. It did not reproduce in
+either later pair. It is recorded because it happened, not because it supports
+anything. Establishing whether the brake prevents an occasional failure of that
+kind needs many more runs than three.
+
+An earlier draft of this file reported pair 1 as evidence that the brake works.
+That draft existed because only one pair had been run.
+
+## What this means
+
+The brake does no harm, which the phase 7 `ax_max` result already showed. The
+claim that it is "still there to intervene if slip does spike" is now tested
+rather than believed, and at this sample size it is not supported: the
+intervention runs at full strength and the descent is the same either way.
+
+`descent_brake_node.py`'s own docstring carries that belief, marked "still
+believed correct though not re-stressed by this particular run". It has now
+been re-stressed.
+
+## Reproducing
 
 ```
-./make_patch_world.py <base_world.sdf> <out.sdf> [mu] [fraction] [length_m]
+python3 make_patch_world.py \
+    ../../../src/ramp_autonomy_gazebo/worlds/ramp_world_sharp.sdf \
+    ../../../src/ramp_autonomy_gazebo/worlds/ramp_world_slippatch_TESTONLY.sdf
+RAMP_WS=$(pwd)/../../.. ./run_pair.sh [outdir]
 ```
 
-The patch is derived from the base world's own `zone_b_ramp` slab rather than
-hardcoded, so it follows the ramp if the geometry is ever corrected again, as
-it has been once already (see `validation/phase8/crest_freeze/`). The script
-refuses a patch whose friction is not below the ramp's own.
+`run_pair.sh` copies the generated world into `install/`, since the launch
+resolves worlds from the install share and it holds copies, not symlinks.
 
-Defaults put a 1.0 m patch at `mu` 0.35, 40% of the way down from the crest,
-which the robot meets after 1.46 m of descent. For reference, the ramp is
-`mu` 0.55, the static floor is `tan(16 deg) = 0.287`, and
-[#3](https://github.com/skunal3318/Ramp-Autonomy/issues/3) brackets the
-practical climbing floor at (0.35, 0.45].
+## Limits
 
-Placement is checked: the generated patch sits 0.0547 m off the slab mid-plane
-along the ramp normal, against an expected 0.055, and 0.364 m along the slope
-from the slab centre, against an expected 0.364.
+Three pairs. Deltas under about 1 s of traverse and 0.2 of peak slip are inside
+what these runs vary by on their own.
 
-## Protocol
+One patch, one position, one `mu`. A patch elsewhere on the ramp, or a steeper
+one, may behave differently; nothing here says the brake cannot help under any
+conditions, only that it did not help under these.
 
-Paired runs, everything else held constant:
+The descent is driven by a single straight FollowPath leg with no obstacles,
+so this says nothing about the brake under steering load, which is what
+`az_max` exists for.
 
-1. brake enabled
-2. `descent_brake_node.py` killed, exactly as the phase 7 baseline was taken
-
-Report for both: max slip, HALT count, traverse time, max lateral offset.
-
-## What counts as a result
-
-The brake helps if the braked run shows lower max slip or fewer HALTs at
-comparable traverse time.
-
-If it shows the same slip and a longer traverse, that is the `vx_max` failure
-reappearing in a new place and should be reported as such.
-
-**A null result is publishable and gets published.** The credibility of this
-project rests on reporting that honestly rather than on the brake working.
-
-## Before running
-
-- **The recorder must capture `/motion_stalled`.** The guarded-run CSV schema
-  does not, which is why the figure in
-  [#31](https://github.com/skunal3318/Ramp-Autonomy/pull/31) draws seven HALT
-  episodes and cannot explain any of them. A slip experiment whose output
-  cannot say why the robot stopped is not worth running. See
-  [#32](https://github.com/skunal3318/Ramp-Autonomy/issues/32).
-- **`harness_guard.py` will refuse.** It enforces `MIN_RTF = 0.95` and the full
-  stack holds roughly 0.91 to 0.93 on ordinary hardware. Either the floor is
-  addressed or these runs are unguarded, and if unguarded that belongs in the
-  write-up.
-- **Hold the host still.** Both wrong conclusions recorded in
-  `docs/retrospective.md` came from measurements confounded by host conditions,
-  once by running on battery, which halved the real-time factor. Run the pair
-  back to back in one session, on mains, with nothing else loaded.
+Two bugs in this harness were found and fixed while producing these numbers,
+both of which had produced a confident wrong answer first: the path was built
+in world coordinates while `/odometry/filtered` is relative to the spawn point,
+so the first run reported success without moving; and the descent-detection
+metric used minimum pitch when descending reads positive on this IMU.

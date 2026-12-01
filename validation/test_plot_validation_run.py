@@ -1,11 +1,13 @@
 import csv
+import math
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from validation.plot_validation_run import align_position_origins, state_segments
+from validation.plot_validation_run import (
+    align_position_origins, halt_triggers, load_run, state_segments)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -168,3 +170,59 @@ class PlotValidationRunTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StallColumnTest(unittest.TestCase):
+    """The stalled column is optional, and HALTs name their trigger (#32)."""
+
+    def write(self, directory, columns, rows):
+        path = Path(directory) / 'run.csv'
+        with path.open('w', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(columns)
+            writer.writerows(rows)
+        return path
+
+    def test_runs_without_the_column_still_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rows = load_run(self.write(directory, COLUMNS, ROWS))
+            self.assertTrue(all(math.isnan(row['stalled']) for row in rows))
+
+    def test_halt_is_attributed_to_the_trigger_that_fired(self):
+        columns = COLUMNS + ['stalled']
+        # Margin and slip stay clear of their thresholds throughout, so only
+        # the stall flag can explain the HALT.
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.80, 0.01, 3.0, 0.0, 3.0, 0.0, 0.1, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.80, 0.01, 2.0, 0.0, 2.0, 0.0, 0.1, 1],
+            [2.0, '', 'HALT', -8.0, 0.80, 0.01, 2.0, 0.0, 2.0, 0.0, 0.1, 1],
+            [3.0, '', 'EXIT', 0.0, 0.90, 0.01, 1.0, 0.0, 1.0, 0.0, 0.0, 0],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            parsed = load_run(self.write(directory, columns, rows))
+            triggers = halt_triggers(parsed, state_segments(parsed))
+            self.assertEqual([t[2] for t in triggers], ['stall'])
+
+    def test_halt_without_the_column_says_so_rather_than_guessing(self):
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.80, 0.01, 3.0, 0.0, 3.0, 0.0, 0.1],
+            [1.0, '', 'HALT', -8.0, 0.80, 0.01, 2.0, 0.0, 2.0, 0.0, 0.1],
+            [2.0, '', 'EXIT', 0.0, 0.90, 0.01, 1.0, 0.0, 1.0, 0.0, 0.0],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            parsed = load_run(self.write(directory, COLUMNS, rows))
+            triggers = halt_triggers(parsed, state_segments(parsed))
+            self.assertEqual([t[2] for t in triggers], ['stall not recorded'])
+
+    def test_margin_and_slip_are_still_named_when_they_fire(self):
+        columns = COLUMNS + ['stalled']
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.80, 0.01, 3.0, 0.0, 3.0, 0.0, 0.1, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.10, 0.90, 2.0, 0.0, 2.0, 0.0, 0.1, 0],
+            [2.0, '', 'HALT', -8.0, 0.10, 0.90, 2.0, 0.0, 2.0, 0.0, 0.1, 0],
+            [3.0, '', 'EXIT', 0.0, 0.90, 0.01, 1.0, 0.0, 1.0, 0.0, 0.0, 0],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            parsed = load_run(self.write(directory, columns, rows))
+            triggers = halt_triggers(parsed, state_segments(parsed))
+            self.assertEqual([t[2] for t in triggers], ['margin+slip'])

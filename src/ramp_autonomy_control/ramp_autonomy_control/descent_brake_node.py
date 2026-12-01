@@ -54,9 +54,18 @@ above is statistically indistinguishable from the unbraked baseline
 (17.77 s vs. 17.01 s, identical max_slip) because slip never crossed
 SLIP_BRAKE_THRESHOLD in the first place - the braking logic simply had
 nothing to do, which is itself the result: it does no harm when
-traction is fine and (per phase 7's original design intent, still
-believed correct though not re-stressed by this particular run) is
-still there to intervene if slip does spike. vx_max/vx_min/wz_max/
+traction is fine.
+
+Phase 8 then re-stressed the part that run could not: a reduced-friction
+patch partway down the ramp, three paired descents, brake on against
+brake off. The intervention branch executed in every braked run and
+drove the ceiling to its 20% floor (ax_max 2.0 -> 0.4 m/s^2), and the
+descent was indistinguishable from unbraked either way - 19.2-19.4 s
+against 19.7 s, peak slip 0.64-1.04 against 0.68-0.82. So the branch
+works and, at that sample size, does not measurably help. The claim
+that it "is still there to intervene if slip does spike" is now tested
+rather than assumed, and is not supported by it. See
+validation/phase8/slip_patch/. vx_max/vx_min/wz_max/
 heading_tolerance are left entirely alone by this node now -
 nav2_param_switcher_node.py's normal ramp_mode profile still applies
 during DESCENT unmodified. See the README for full methodology and
