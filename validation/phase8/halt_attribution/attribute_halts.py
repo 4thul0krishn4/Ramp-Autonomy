@@ -19,6 +19,10 @@ import sys
 TRIGGER_RE = re.compile(
     r'\[(\d+\.\d+)\]\s*\[ramp_state_machine\]:\s*(.*?)\s*->\s*HALT')
 SLIP_RE = re.compile(r'Wheel slip ([\d.]+) above threshold')
+# cmd_vel_watchdog_node numbers every HALT it acts on, in process, with no
+# blocking call in the path. That makes it the authority on how many HALTs
+# happened, against which the recorder's own counter can be checked.
+ENTRY_RE = re.compile(r'\[(\d+\.\d+)\].*?cmd_vel_watchdog\]: HALT #(\d+)')
 # How far back of a HALT band's edges to look for the trigger that explains it.
 ENTRY_WINDOW_S = 3.0
 EXIT_WINDOW_S = 1.5
@@ -43,6 +47,37 @@ def triggers(log_path):
         else:
             found.append((when, 'other', None))
     return found
+
+
+def halt_entries(log_path):
+    """Every HALT the watchdog acted on, as (wall_time, its own count)."""
+    found = []
+    for line in open(log_path, errors='replace'):
+        m = ENTRY_RE.search(line)
+        if m:
+            found.append((float(m.group(1)), int(m.group(2))))
+    return found
+
+
+def write_halt_entries(rows, entries, offset, out_path):
+    """Reconstruct the halt_entries column onto a CSV recorded without it.
+
+    Derived from the watchdog's log, not recorded by the harness. Written so
+    the published example figure can show the HALTs its own state column is
+    too coarse to draw. New runs carry the column themselves (#34).
+    """
+    columns = list(rows[0].keys())
+    if 'halt_entries' not in columns:
+        columns.append('halt_entries')
+    with open(out_path, 'w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        for row in rows:
+            when = float(row['t']) + offset
+            seen = [n for t, n in entries if t <= when]
+            row['halt_entries'] = max(seen) if seen else 0
+            writer.writerow(row)
+    return out_path
 
 
 def halt_bands(rows):
@@ -96,7 +131,10 @@ def main():
         raise SystemExit('usage: attribute_halts.py <run_launch.log> '
                          '<run.csv> [recorder.log]')
     log_path, csv_path = sys.argv[1], sys.argv[2]
-    recorder_log = sys.argv[3] if len(sys.argv) > 3 else None
+    argv = [a for a in sys.argv[3:] if not a.startswith('--')]
+    recorder_log = argv[0] if argv else None
+    reconstruct = next((a.split('=', 1)[1] for a in sys.argv[3:]
+                        if a.startswith('--write-halt-entries=')), None)
 
     fired = triggers(log_path)
     rows = list(csv.DictReader(open(csv_path)))
@@ -110,6 +148,10 @@ def main():
     print(f'CSV rows                {len(rows)}')
     print(f'CSV HALT bands          {len(bands)}')
     print(f'FSM HALT triggers       {len(fired)}')
+    entries = halt_entries(log_path)
+    if entries:
+        print(f'HALT entries acted on   {max(n for _, n in entries)} '
+              f'(cmd_vel_watchdog_node)')
     for kind in sorted(kinds):
         print(f'  {kind:<20}  {kinds[kind]}')
 
@@ -165,6 +207,11 @@ def main():
               f'{label(exit_):>24}')
 
     outside = [f for f in fired if id(f) not in claimed]
+    if reconstruct:
+        path = write_halt_entries(rows, entries, offset, reconstruct)
+        print(f'\nwrote {path} with halt_entries derived from the '
+              f'watchdog log')
+
     print(f'\ntriggers no CSV HALT band accounts for: {len(outside)} of '
           f'{len(fired)}')
     print('These are HALT entries the sampler never saw: the FSM entered and')

@@ -80,6 +80,37 @@ slip 0.61 to 1.00. The other two are single-sample bands where a stall and a
 slip trigger land inside one interval, and one band at t=319 holds a cluster of
 seven triggers. Same mechanism, same undercount.
 
+## How many HALTs the run actually had
+
+Three counters see this run, and they do not agree, which is the point.
+
+| counter | loaded | unloaded |
+|---|---|---|
+| triggers the FSM logged | 41 | 38 |
+| HALTs `cmd_vel_watchdog_node` acted on | **21** | **21** |
+| HALT entries the recorder counted live | 20 | 21 |
+| bands the CSV's `state` column can show | **7** | **10** |
+
+The watchdog numbers each HALT it acts on, in process, with nothing blocking
+the path, so it is the authority here. Triggers exceed entries because a
+trigger that fires while already in HALT does not re-enter it.
+
+**The recorder undercounted by one on the loaded arm.** That is one event in
+21, and the unloaded arm agrees at 21. A plausible mechanism is that
+`get_gz_pose()` runs `subprocess.run(..., timeout=2)` on the same thread as
+the executor, so a slow poll can stall callback delivery while `/ramp_state`
+queues against a depth of 10. **This is not confirmed** - it is the first
+explanation that fits, not a measured one, and one event is thin evidence.
+Worth knowing before treating the recorder's counter as exact.
+
+![run12 loaded round trip](run12_rt_loaded.png)
+
+The figure above is `rt_loaded.csv` with a `halt_entries` column reconstructed
+from the watchdog's log by `attribute_halts.py --write-halt-entries=`. Seven
+bands are drawn, fourteen entries are marked as having no band, and 7 + 14
+accounts for all 21. The run was recorded before the column existed, so this
+is derived data rather than harness output; new runs carry it themselves.
+
 ## Why the slip column reads 0.0 at every one of them
 
 The issue noted slip 0.0 at all seven and reasoned the real excursions must
@@ -144,8 +175,11 @@ holds for seconds, where a slip excursion lasts a tenth of one.
 
 ```
 cd validation/phase8/fsm_multiramp/run12_regression
-../../halt_attribution/attribute_halts.py rt_loaded_launch.log \
-    rt_loaded.csv rt_loaded.log
+A=../../halt_attribution
+$A/attribute_halts.py rt_loaded_launch.log rt_loaded.csv rt_loaded.log \
+    --write-halt-entries=$A/run12_rt_loaded_reconstructed.csv
+python3 ../../../plot_validation_run.py \
+    $A/run12_rt_loaded_reconstructed.csv -o $A/run12_rt_loaded.png
 ```
 
 `run12_rt_loaded.txt` and `run12_rt_unloaded.txt` hold the output as read.
@@ -162,8 +196,12 @@ depends on, so the band assignments do not turn on it.
 `attribute_halts.py` reads the FSM's log text. If the wording of those WARN
 messages changes, the regexes need changing with it.
 
-Brief HALT episodes remain invisible. Recording `slip_peak` and `stalled` makes
-the seven bands readable; it does not make the other 26 triggers appear,
-because the `state` column that defines a band is sampled at the same rate.
-Fixing that needs the recorder to latch HALT entries between samples the way
-it now latches peak slip.
+Brief HALT episodes still cannot be drawn as bands. `halt_entries` reports that
+they happened and the figure marks them, which is [#34](https://github.com/skunal3318/Ramp-Autonomy/issues/34),
+but a mark is not a band: it carries no duration and no signal values, because
+no sample was taken inside the episode. Seven triggers fired inside 3.2 s at
+t=316 and the figure can only say that three HALTs occurred there.
+
+The recorder's own HALT counter is not proven exact, per the one-event
+discrepancy above. Where the two disagree, the watchdog's count is the one
+used here.

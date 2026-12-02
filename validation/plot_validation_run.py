@@ -30,7 +30,16 @@ REQUIRED_COLUMNS = {
 # exactly what HALT forces. 'slip_peak' is the peak since the previous sample
 # and is what attribution uses when it is present. See
 # validation/phase8/halt_attribution.
-OPTIONAL_COLUMNS = {'stalled', 'slip_peak'}
+#
+# 'halt_entries' is the recorder's own cumulative count of HALT entries,
+# incremented on the state edge and read at the next sample. The state column
+# cannot show a HALT shorter than the sample interval; the count still can.
+# See issue #34.
+OPTIONAL_COLUMNS = {'stalled', 'slip_peak', 'halt_entries'}
+# How many samples after a rise in halt_entries its own HALT band may start.
+# The FSM enters HALT between samples and the band's first HALT sample lands
+# 1.3 to 2.5 s later on run12_regression, which is two to three samples there.
+HALT_ENTRY_LOOKAHEAD = 4
 MARGIN_HALT = 0.15
 SLIP_HALT = 0.5
 STATE_COLORS = {
@@ -71,6 +80,7 @@ def load_run(csv_path):
 
         has_stalled = 'stalled' in columns
         has_slip_peak = 'slip_peak' in columns
+        has_halt_entries = 'halt_entries' in columns
         rows = []
         for row_number, row in enumerate(reader, start=2):
             if row.get(None):
@@ -91,6 +101,8 @@ def load_run(csv_path):
                 'gz_y': _number(row, 'gz_y', row_number),
                 'stalled': (_number(row, 'stalled', row_number)
                             if has_stalled else math.nan),
+                'halt_entries': (_number(row, 'halt_entries', row_number)
+                                 if has_halt_entries else math.nan),
             })
 
     if len(rows) < 2:
@@ -169,6 +181,42 @@ def halt_triggers(rows, segments):
                           else ' / '.join(unrecorded) + ' not recorded')
         labelled.append((start, end, '+'.join(causes)))
     return labelled
+
+
+def unseen_halt_entries(rows, lookahead=HALT_ENTRY_LOOKAHEAD):
+    """HALT entries the state column cannot show, as (time, how_many).
+
+    The recorder counts an entry the moment the FSM makes it and the plotter
+    reads that count at the next sample, so a HALT that began and ended
+    between two samples still raises the count even though no sample ever
+    read 'HALT'. Those are the episodes no band can be drawn for.
+
+    An entry is only accounted for by a band if that band begins at or shortly
+    after the interval the count rose in. The FSM enters HALT between samples,
+    so the rise reliably lands one or two samples before its own band starts,
+    and checking the interval's own endpoints for 'HALT' misses that.
+    """
+    starts = [index for index, row in enumerate(rows)
+              if row['state'] == 'HALT'
+              and (index == 0 or rows[index - 1]['state'] != 'HALT')]
+    claimed = set()
+    unseen = []
+    for index, (previous, current) in enumerate(zip(rows, rows[1:]), start=1):
+        if not (math.isfinite(previous['halt_entries'])
+                and math.isfinite(current['halt_entries'])):
+            continue
+        rise = int(current['halt_entries'] - previous['halt_entries'])
+        if rise <= 0:
+            continue
+        window = [start for start in starts
+                  if start not in claimed
+                  and index - 1 <= start <= index + lookahead]
+        for start in window[:rise]:
+            claimed.add(start)
+        missed = rise - len(window[:rise])
+        if missed > 0:
+            unseen.append(((previous['t'] + current['t']) / 2, missed))
+    return unseen
 
 
 def align_position_origins(rows, truth_key, estimate_key):
@@ -284,11 +332,29 @@ def plot_run(csv_path, output_path):
     )
     position_ax.add_artist(position_legend)
 
+    for when, missed in unseen_halt_entries(rows):
+        for axis in axes:
+            axis.axvline(when, color='#E45756', linestyle=(0, (1, 2)),
+                         linewidth=1.0, alpha=0.85)
+        position_ax.annotate(
+            f'{missed} HALTs, no band' if missed > 1 else 'HALT, no band',
+            xy=(when, -0.02), xycoords=('data', 'axes fraction'),
+            ha='center', va='top', fontsize=6.5, color='#E45756',
+            rotation=90)
+
     for axis in axes:
         axis.grid(True, color='#D9D9D9', linewidth=0.6, alpha=0.7)
         axis.set_axisbelow(True)
 
-    figure.suptitle(f'Validation run: {csv_path.name}')
+    title = f'Validation run: {csv_path.name}'
+    total = max((row['halt_entries'] for row in rows
+                 if math.isfinite(row['halt_entries'])), default=None)
+    if total is not None:
+        drawn = sum(1 for _, _, state in state_segments(rows)
+                    if state == 'HALT')
+        title += (f'  -  {int(total)} HALT entries recorded, '
+                  f'{drawn} long enough to draw')
+    figure.suptitle(title)
     figure.tight_layout()
     figure.savefig(output_path, format='png', dpi=150, bbox_inches='tight')
     plt.close(figure)

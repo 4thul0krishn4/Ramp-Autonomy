@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 from validation.plot_validation_run import (
-    align_position_origins, halt_triggers, load_run, state_segments)
+    align_position_origins, halt_triggers, load_run, state_segments,
+    unseen_halt_entries)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -166,6 +167,86 @@ class PlotValidationRunTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('output path must use a .png suffix', result.stderr)
             self.assertNotIn('Traceback', result.stderr)
+
+
+class UnseenHaltEntryTest(unittest.TestCase):
+    """HALTs shorter than the sample interval leave no band (#34)."""
+
+    def write(self, directory, columns, rows):
+        path = Path(directory) / 'run.csv'
+        with path.open('w', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(columns)
+            writer.writerows(rows)
+        return path
+
+    def parse(self, rows, columns):
+        with tempfile.TemporaryDirectory() as directory:
+            return load_run(self.write(directory, columns, rows))
+
+    def test_a_halt_between_two_samples_is_reported(self):
+        columns = COLUMNS + ['halt_entries']
+        # The count rises across the interval but neither end reads HALT:
+        # the FSM entered and left between the two samples.
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.8, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.8, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1, 1],
+            [2.0, '', 'EXIT', 0.0, 0.9, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1],
+        ]
+        self.assertEqual(unseen_halt_entries(self.parse(rows, columns)),
+                         [(0.5, 1)])
+
+    def test_a_halt_the_sampler_caught_is_not_double_counted(self):
+        columns = COLUMNS + ['halt_entries']
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.8, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1, 0],
+            [1.0, '', 'HALT', -8.0, 0.8, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1, 1],
+            [2.0, '', 'EXIT', 0.0, 0.9, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1],
+        ]
+        self.assertEqual(unseen_halt_entries(self.parse(rows, columns)), [])
+
+    def test_several_entries_in_one_interval_report_the_remainder(self):
+        columns = COLUMNS + ['halt_entries']
+        # Four entries, one of which the sampler saw as a band.
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.8, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1, 0],
+            [1.0, '', 'HALT', -8.0, 0.8, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1, 4],
+            [2.0, '', 'EXIT', 0.0, 0.9, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 4],
+        ]
+        self.assertEqual(unseen_halt_entries(self.parse(rows, columns)),
+                         [(0.5, 3)])
+
+    def test_an_entry_is_credited_to_a_band_that_starts_just_after_it(self):
+        columns = COLUMNS + ['halt_entries']
+        # What run12_regression looks like: the FSM enters HALT between
+        # samples, so the count rises two samples before the band's first
+        # HALT sample. That band is the entry, not a missed one.
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.8, 0.0, 4.0, 0.0, 4.0, 0.0, 0.1, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.8, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1, 1],
+            [2.0, '', 'DESCENT', -8.0, 0.8, 0.0, 2.5, 0.0, 2.5, 0.0, 0.1, 1],
+            [3.0, '', 'HALT', -8.0, 0.8, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1, 1],
+            [4.0, '', 'EXIT', 0.0, 0.9, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1],
+        ]
+        self.assertEqual(unseen_halt_entries(self.parse(rows, columns)), [])
+
+    def test_every_entry_is_either_drawn_as_a_band_or_reported(self):
+        columns = COLUMNS + ['halt_entries']
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.8, 0.0, 5.0, 0.0, 5.0, 0.0, 0.1, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.8, 0.0, 4.0, 0.0, 4.0, 0.0, 0.1, 3],
+            [2.0, '', 'HALT', -8.0, 0.8, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1, 3],
+            [3.0, '', 'DESCENT', -8.0, 0.8, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1, 5],
+            [4.0, '', 'EXIT', 0.0, 0.9, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 5],
+        ]
+        parsed = self.parse(rows, columns)
+        drawn = sum(1 for _, _, state in state_segments(parsed)
+                    if state == 'HALT')
+        reported = sum(count for _, count in unseen_halt_entries(parsed))
+        self.assertEqual(drawn + reported, 5)
+
+    def test_runs_without_the_column_report_nothing(self):
+        self.assertEqual(unseen_halt_entries(self.parse(ROWS, COLUMNS)), [])
 
 
 if __name__ == '__main__':

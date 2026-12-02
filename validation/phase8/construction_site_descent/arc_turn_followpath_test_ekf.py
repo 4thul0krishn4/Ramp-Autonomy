@@ -180,6 +180,7 @@ class Test(Node):
         self.odom_received = False
         self.rows = []
         self.halt_count = 0
+        self.state_entries = 0
         self.min_margin = 1.0
         self.max_slip = 0.0
         self.aborted = False
@@ -227,6 +228,11 @@ class Test(Node):
             self.descent_max_abs_pitch = max(self.descent_max_abs_pitch, abs(self.pitch))
 
     def _on_state(self, msg):
+        if msg.data != self.state:
+            # Counted on the edge, read at the next sample. A HALT shorter
+            # than the sample interval leaves no mark in the state column, so
+            # the count is the only record that it happened. See issue #34.
+            self.state_entries += 1
         if msg.data != self.state and msg.data == 'HALT':
             self.halt_count += 1
             if self.descent_active:
@@ -310,7 +316,9 @@ class Test(Node):
                'margin': round(self.margin, 3), 'slip': round(self.slip, 3),
                'slip_peak': round(self.slip_peak, 3),
                'odom_x': round(self.odom_x, 3), 'odom_y': round(self.odom_y, 3),
-               'stalled': int(self.stalled)}
+               'stalled': int(self.stalled),
+               'halt_entries': self.halt_count,
+               'state_entries': self.state_entries}
         self.slip_peak = 0.0
         if gz:
             row['gz_x'], row['gz_y'], row['gz_z'] = (round(v, 3) for v in gz)
@@ -514,7 +522,8 @@ def main():
         node.descent_active = False
 
     with open(OUT_CSV, 'w', newline='') as f:
-        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'slip_peak', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z', 'stalled']
+        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'slip_peak', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z', 'stalled',
+                      'halt_entries', 'state_entries']
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         for row in node.rows:

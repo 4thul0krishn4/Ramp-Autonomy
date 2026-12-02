@@ -22,7 +22,10 @@ round" status as of 2026-09-20, plus later items opened since.
   slip of the robot pulling away from rest. The recorder now also writes `slip_peak`, the peak since the previous sample, which is the column
   that can report a slip HALT; `stalled` was added in the same pass. The remaining gap is that `state` is sampled too, so a HALT shorter than the
   interval leaves no band at all - 26 of the 41 triggers are invisible for that reason. The unloaded arm of the same regression replicates
-  it: 38 triggers, 10 bands, 8 of them stall in and slip out. Full working in `validation/phase8/halt_attribution/`.
+  it: 38 triggers, 10 bands, 8 of them stall in and slip out. The recorder now also counts HALT entries on the state edge and the plotter marks
+  the ones no band can be drawn for, so the figure reports 21 entries against the 7 it can draw rather than implying seven stops. A mark is not a
+  band - it carries no duration and no signal values, because no sample was taken inside the episode. Full working in
+  `validation/phase8/halt_attribution/`.
 
 - **The HALT/recovery push loop.** Every state change while the robot is moving pushes a new MPPI parameter profile and resets the optimizer.
   Under load, a HALT recovery can trigger a state change that re-triggers the condition that caused the HALT, observed once as a 75-HALT thrash
