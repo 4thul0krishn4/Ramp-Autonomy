@@ -1,0 +1,43 @@
+=== rt_unloaded.csv ===
+CSV rows                416
+CSV HALT bands          10
+FSM HALT triggers       38
+  slip                  25
+  stall                 13
+slip values that fired  min 0.52 max 2.04 (threshold 0.5)
+slip column in the CSV  min 0.00 max 1.52
+slip_peak in the CSV    not recorded
+
+time alignment          offset 1790392496.86 s from 3 marks, spread 0.08 s
+
+per-band attribution:
+A HALT band is entered on the trigger that fired just before the
+first HALT sample, and left on whatever fired at the last one.
+band              CSV t                entered on                   left on
+   1    48.01-  56.01                     stall                 slip 0.97
+   2    62.01-  62.01          stall, slip 1.00         nothing in window
+   3   125.75- 134.75                     stall                 slip 0.96
+   4   140.75- 150.75                     stall                 slip 0.98
+   5   155.76- 165.76                     stall                 slip 0.97
+   6   200.77- 210.27                     stall                 slip 1.00
+   7   215.78- 225.28                     stall                 slip 0.61
+   8   231.29- 240.79                     stall                 slip 0.71
+   9   319.24- 327.24  slip 0.96, stall, slip 1.00, slip 1.00, stall, stall, slip 0.98         nothing in window
+  10   335.24- 335.24          stall, slip 1.00         nothing in window
+
+triggers no CSV HALT band accounts for: 13 of 38
+These are HALT entries the sampler never saw: the FSM entered and
+left HALT between two samples, so the state column never showed it.
+  t=  -1.02  slip 0.88   nearest sample t=0.04 state=APPROACH slip=0.0
+  t=  -0.97  slip 0.54   nearest sample t=0.04 state=APPROACH slip=0.0
+  t=  85.13  slip 0.52   nearest sample t=86.01 state=ASCENT slip=0.0
+  t=  85.18  slip 1.24   nearest sample t=86.01 state=ASCENT slip=0.0
+  t=  86.48  slip 0.90   nearest sample t=86.34 state=ASCENT slip=0.0
+  t= 169.28  slip 0.98   nearest sample t=169.76 state=EXIT slip=0.0
+  t= 291.73  slip 0.60   nearest sample t=291.83 state=EXIT slip=0.0
+  t= 291.78  slip 2.04   nearest sample t=291.83 state=EXIT slip=0.0
+  t= 291.98  slip 1.00   nearest sample t=291.83 state=EXIT slip=0.0
+  t= 315.96  stall        nearest sample t=315.24 state=EXIT slip=0.0
+  t= 327.98  slip 0.96   nearest sample t=327.24 state=HALT slip=0.0
+  t= 374.43  slip 0.53   nearest sample t=375.25 state=EXIT slip=0.0
+  t= 374.48  slip 1.06   nearest sample t=375.25 state=EXIT slip=0.0

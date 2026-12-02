@@ -11,6 +11,19 @@ round" status as of 2026-09-20, plus later items opened since.
 - **No onboard ascent verification.** The ascent physical-reality gate (comparing Gazebo ground-truth displacement against odometry) exists only
   in the test harness. The robot itself has no equivalent check - it would need an exteroceptive floor-motion sensor this project does not
   model.
+- **The guarded-run CSV cannot explain a HALT from its own `slip` column, and shows about a sixth of the HALTs that happen.**
+  `/wheel_slip` is `|commanded - actual| / |commanded|`, and `stability_monitor_node` skips any wheel commanded below
+  `MIN_COMMANDED_SPEED_RAD_S`, so the metric is 0.0 whenever the robot is not being told to move. HALT ramps `cmd_vel` to zero, so inside a HALT
+  band the signal that caused it reads zero: the HALT erases its own cause. On `run12_regression`'s loaded round trip the FSM logged **41** HALT
+  triggers (30 slip, 11 motion stall, 0 margin) and entered HALT **20** times, while the CSV shows **7** bands. The `slip` column's maximum over
+  that run is 0.97 against the 5.02 the recorder saw live, and the triggers that fired ranged 0.52 to 2.53.
+
+  All seven visible bands are motion stalls: each is entered on a confirmed stall, held the detector's 10 s clear window, and left on the onset
+  slip of the robot pulling away from rest. The recorder now also writes `slip_peak`, the peak since the previous sample, which is the column
+  that can report a slip HALT; `stalled` was added in the same pass. The remaining gap is that `state` is sampled too, so a HALT shorter than the
+  interval leaves no band at all - 26 of the 41 triggers are invisible for that reason. The unloaded arm of the same regression replicates
+  it: 38 triggers, 10 bands, 8 of them stall in and slip out. Full working in `validation/phase8/halt_attribution/`.
+
 - **The HALT/recovery push loop.** Every state change while the robot is moving pushes a new MPPI parameter profile and resets the optimizer.
   Under load, a HALT recovery can trigger a state change that re-triggers the condition that caused the HALT, observed once as a 75-HALT thrash
   (84 `halt_mode`/`flat_mode` push pairs in one run). Understood, not fixed.

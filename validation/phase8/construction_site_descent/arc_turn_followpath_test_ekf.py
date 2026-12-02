@@ -169,6 +169,12 @@ class Test(Node):
         self.state = 'APPROACH'
         self.margin = 1.0
         self.slip = 0.0
+        # Peak slip since the previous sample. The instantaneous value is
+        # useless for explaining a HALT: /wheel_slip is |commanded - actual| /
+        # |commanded|, and stability_monitor_node skips any wheel commanded
+        # below MIN_COMMANDED_SPEED_RAD_S, so once HALT ramps cmd_vel to zero
+        # the metric reads 0.0 by construction. The HALT erases its own cause.
+        self.slip_peak = 0.0
         self.odom_x = 0.0
         self.odom_y = 0.0
         self.odom_received = False
@@ -193,10 +199,10 @@ class Test(Node):
         self.create_subscription(String, '/ramp_state', self._on_state, 10)
         self.create_subscription(Float32, '/stability_margin', self._on_margin, 10)
         self.create_subscription(Float32, '/wheel_slip', self._on_slip, 10)
-        # The FSM's third HALT trigger. Recorded because the other two,
-        # margin and slip, sat far from their thresholds at every HALT in
-        # run12_regression, so the CSV could not say why the robot stopped.
-        # See issue #32.
+        # The FSM's third HALT trigger, and the only one of the three a
+        # 0.5 s sample can read straight off the wire: a confirmed stall stays
+        # latched for seconds, where a slip excursion lasts a tenth of one.
+        # See issue #32 and validation/phase8/halt_attribution.
         self.create_subscription(Bool, '/motion_stalled', self._on_stalled, 10)
         # v7: reads the EKF-fused estimate (/odometry/filtered) instead of
         # raw /odom - matches what controller_server itself now uses
@@ -235,6 +241,7 @@ class Test(Node):
 
     def _on_slip(self, msg):
         self.slip = msg.data
+        self.slip_peak = max(self.slip_peak, msg.data)
         self.max_slip = max(self.max_slip, msg.data)
         if self.descent_active:
             self.descent_max_slip = max(self.descent_max_slip, msg.data)
@@ -301,8 +308,10 @@ class Test(Node):
         gz = self.last_gz
         row = {'t': round(t, 2), 'tag': tag, 'state': self.state, 'pitch': round(self.pitch, 2),
                'margin': round(self.margin, 3), 'slip': round(self.slip, 3),
+               'slip_peak': round(self.slip_peak, 3),
                'odom_x': round(self.odom_x, 3), 'odom_y': round(self.odom_y, 3),
                'stalled': int(self.stalled)}
+        self.slip_peak = 0.0
         if gz:
             row['gz_x'], row['gz_y'], row['gz_z'] = (round(v, 3) for v in gz)
         self.rows.append(row)
@@ -505,7 +514,7 @@ def main():
         node.descent_active = False
 
     with open(OUT_CSV, 'w', newline='') as f:
-        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z', 'stalled']
+        fieldnames = ['t', 'tag', 'state', 'pitch', 'margin', 'slip', 'slip_peak', 'odom_x', 'odom_y', 'gz_x', 'gz_y', 'gz_z', 'stalled']
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         for row in node.rows:

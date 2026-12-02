@@ -187,6 +187,7 @@ class StallColumnTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             rows = load_run(self.write(directory, COLUMNS, ROWS))
             self.assertTrue(all(math.isnan(row['stalled']) for row in rows))
+            self.assertTrue(all(math.isnan(row['slip_peak']) for row in rows))
 
     def test_halt_is_attributed_to_the_trigger_that_fired(self):
         columns = COLUMNS + ['stalled']
@@ -212,7 +213,45 @@ class StallColumnTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             parsed = load_run(self.write(directory, COLUMNS, rows))
             triggers = halt_triggers(parsed, state_segments(parsed))
-            self.assertEqual([t[2] for t in triggers], ['stall not recorded'])
+            self.assertEqual([t[2] for t in triggers],
+                             ['stall / slip peak not recorded'])
+
+    def test_slip_peak_explains_a_halt_the_instant_value_cannot(self):
+        # What run12_regression actually looks like: slip reads 0.0 at the
+        # sample because the HALT has already zeroed the command, while the
+        # peak since the previous sample is what crossed the threshold.
+        # See validation/phase8/halt_attribution.
+        columns = COLUMNS + ['slip_peak', 'stalled']
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.80, 0.0, 3.0, 0.0, 3.0, 0.0, 0.1,
+             0.02, 0],
+            [1.0, '', 'DESCENT', -8.0, 0.80, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1,
+             0.97, 0],
+            [2.0, '', 'HALT', -8.0, 0.80, 0.0, 2.0, 0.0, 2.0, 0.0, 0.1,
+             0.0, 0],
+            [3.0, '', 'EXIT', 0.0, 0.90, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0,
+             0.01, 0],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            parsed = load_run(self.write(directory, columns, rows))
+            triggers = halt_triggers(parsed, state_segments(parsed))
+            self.assertEqual([t[2] for t in triggers], ['slip'])
+
+    def test_slip_peak_is_preferred_over_the_instant_value(self):
+        # slip_peak covers the interval, so it wins when the two disagree.
+        columns = COLUMNS + ['slip_peak', 'stalled']
+        rows = [
+            [0.0, '', 'DESCENT', -8.0, 0.80, 0.90, 3.0, 0.0, 3.0, 0.0, 0.1,
+             0.10, 0],
+            [1.0, '', 'HALT', -8.0, 0.80, 0.90, 2.0, 0.0, 2.0, 0.0, 0.1,
+             0.10, 0],
+            [2.0, '', 'EXIT', 0.0, 0.90, 0.01, 1.0, 0.0, 1.0, 0.0, 0.0,
+             0.01, 0],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            parsed = load_run(self.write(directory, columns, rows))
+            triggers = halt_triggers(parsed, state_segments(parsed))
+            self.assertEqual([t[2] for t in triggers], ['unexplained'])
 
     def test_margin_and_slip_are_still_named_when_they_fire(self):
         columns = COLUMNS + ['stalled']

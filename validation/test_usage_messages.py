@@ -34,6 +34,11 @@ CASES = {
         ('out.json',),
         'usage: full_mission_test.py <out.json>',
     ),
+    'phase8/halt_attribution/attribute_halts.py': (
+        ('run_launch.log', 'run.csv'),
+        'usage: attribute_halts.py <run_launch.log> <run.csv> '
+        '[recorder.log]',
+    ),
 }
 
 

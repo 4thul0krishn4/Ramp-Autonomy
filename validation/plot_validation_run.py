@@ -22,9 +22,15 @@ REQUIRED_COLUMNS = {
     't', 'state', 'margin', 'slip',
     'odom_x', 'odom_y', 'gz_x', 'gz_y',
 }
-# Added by issue #32. Runs recorded before it do not have the column, so it
-# stays optional rather than breaking every CSV already on disk.
-OPTIONAL_COLUMNS = {'stalled'}
+# Added by issue #32. Runs recorded before it do not have these columns, so
+# they stay optional rather than breaking every CSV already on disk.
+#
+# 'slip' is the instantaneous value at sample time and cannot explain a HALT:
+# the metric is zero whenever the wheels are not commanded to move, which is
+# exactly what HALT forces. 'slip_peak' is the peak since the previous sample
+# and is what attribution uses when it is present. See
+# validation/phase8/halt_attribution.
+OPTIONAL_COLUMNS = {'stalled', 'slip_peak'}
 MARGIN_HALT = 0.15
 SLIP_HALT = 0.5
 STATE_COLORS = {
@@ -64,6 +70,7 @@ def load_run(csv_path):
             raise ValueError('missing required columns: ' + ', '.join(missing))
 
         has_stalled = 'stalled' in columns
+        has_slip_peak = 'slip_peak' in columns
         rows = []
         for row_number, row in enumerate(reader, start=2):
             if row.get(None):
@@ -76,6 +83,8 @@ def load_run(csv_path):
                 'state': raw_state.strip() or 'UNKNOWN',
                 'margin': _number(row, 'margin', row_number),
                 'slip': _number(row, 'slip', row_number),
+                'slip_peak': (_number(row, 'slip_peak', row_number)
+                              if has_slip_peak else math.nan),
                 'odom_x': _number(row, 'odom_x', row_number),
                 'odom_y': _number(row, 'odom_y', row_number),
                 'gz_x': _number(row, 'gz_x', row_number),
@@ -141,13 +150,23 @@ def halt_triggers(rows, segments):
         causes = []
         if math.isfinite(row['margin']) and row['margin'] < MARGIN_HALT:
             causes.append('margin')
-        if math.isfinite(row['slip']) and row['slip'] > SLIP_HALT:
+        # slip_peak covers the whole interval before the HALT; plain slip is
+        # one instant in it, and the one the HALT has already zeroed.
+        slip = row['slip_peak'] if math.isfinite(row['slip_peak']) \
+            else row['slip']
+        if math.isfinite(slip) and slip > SLIP_HALT:
             causes.append('slip')
         if math.isfinite(row['stalled']) and row['stalled'] >= 1:
             causes.append('stall')
         if not causes:
-            causes.append('unexplained' if math.isfinite(row['stalled'])
-                          else 'stall not recorded')
+            unrecorded = [
+                name for name, present in
+                (('stall', math.isfinite(row['stalled'])),
+                 ('slip peak', math.isfinite(row['slip_peak'])))
+                if not present
+            ]
+            causes.append('unexplained' if not unrecorded
+                          else ' / '.join(unrecorded) + ' not recorded')
         labelled.append((start, end, '+'.join(causes)))
     return labelled
 
@@ -204,8 +223,16 @@ def plot_run(csv_path, output_path):
     margin_ax.set_ylabel('Stability margin')
     margin_ax.legend(loc='upper left')
 
-    slip_ax.plot(time_s, [row['slip'] for row in rows],
-                 label='Wheel slip', color='#9467BD')
+    if any(math.isfinite(row['slip_peak']) for row in rows):
+        slip_ax.plot(time_s, [row['slip_peak'] for row in rows],
+                     label='Wheel slip (peak since last sample)',
+                     color='#9467BD')
+        slip_ax.plot(time_s, [row['slip'] for row in rows],
+                     label='Wheel slip (at sample)', color='#C5B0D5',
+                     linewidth=0.9)
+    else:
+        slip_ax.plot(time_s, [row['slip'] for row in rows],
+                     label='Wheel slip', color='#9467BD')
     slip_ax.axhline(0.5, color='#D62728', linestyle=':',
                     label='HALT threshold (0.5)')
     slip_ax.set_ylabel('Wheel slip')
