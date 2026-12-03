@@ -395,8 +395,21 @@ The fix was to turn on flat ground instead. The structural experiment that root-
 
 ## 🚀 Quickstart
 
-**Requirements:** ROS 2 Jazzy · Gazebo `gz-sim` 8 (Harmonic) · Nav2 (`nav2_controller`, `nav2_lifecycle_manager`, `nav2_velocity_smoother`) ·
-`robot_localization` · `libxtensor-dev` for the MPPI critic plugins.
+With Docker, and nothing to install:
+
+```bash
+git clone https://github.com/skunal3318/Ramp-Autonomy.git ramp_autonomy_ws
+cd ramp_autonomy_ws
+docker build -t ramp-autonomy .
+docker run --rm -it ramp-autonomy
+```
+
+Headless out of the box; the GUI needs a GPU and an X socket from the host. Containerised physics costs no measurable real-time factor -
+0.9632 against 0.9659 native over three runs each, which is inside the run-to-run noise. See
+[`docs/getting-started.md`](docs/getting-started.md).
+
+Or natively. **Requirements:** ROS 2 Jazzy · Gazebo `gz-sim` 8 (Harmonic) · Nav2 (`nav2_controller`, `nav2_lifecycle_manager`,
+`nav2_velocity_smoother`) · `robot_localization` · `libxtensor-dev` for the MPPI critic plugins.
 
 ```bash
 git clone https://github.com/skunal3318/Ramp-Autonomy.git ramp_autonomy_ws

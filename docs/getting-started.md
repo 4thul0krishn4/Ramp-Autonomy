@@ -1,6 +1,63 @@
 # Getting started
 
+## Docker
+
+If you would rather not install any of this on your own machine:
+
+```bash
+docker build -t ramp-autonomy .
+docker run --rm -it ramp-autonomy
+```
+
+That builds the workspace and launches the sharp-ramp world headless. The build pulls ROS 2 Jazzy, Gazebo Harmonic and Nav2, takes a while
+the first time, and produces a 3.4 GB image. Dependencies are resolved by `rosdep` from the eight `package.xml` files rather than listed in
+the Dockerfile, so the image cannot drift from what the workspace actually declares.
+
+Any launch argument from the table below works as a command:
+
+```bash
+docker run --rm -it ramp-autonomy ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py \
+    world:=construction_site payload_mass:=100.0 headless:=true
+```
+
+The validation suite is in the image at `/ws/validation`, so a recorded run can be reproduced inside it.
+
+**Headless only, out of the box.** The GUI needs a GPU and an X socket from the host, which is a host-specific problem this image does not
+try to solve:
+
+```bash
+xhost +local:docker
+docker run --rm -it --gpus all -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix ramp-autonomy \
+    ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py world:=sharp
+```
+
+The nine Fuel models the construction site needs are baked into the image, so the first launch does not stall for a download that looks like
+a hang.
+
+### Does the container cost real-time factor?
+
+No, measurably. [#14](https://github.com/skunal3318/Ramp-Autonomy/issues/14) asked for this to be measured rather than assumed, since a
+container that quietly made reproduction harder would be worse than none. `validation/container_rtf.py` launches the stack, waits for the
+managed nodes, and samples sim time against real time; run it either side to compare.
+
+Three runs each on `construction_site`, same machine, same session:
+
+| | native | container |
+|---|---|---|
+| mean | 0.9659 | 0.9632 |
+| range | 0.9410 - 0.9786 | 0.9542 - 0.9698 |
+
+The difference in means is -0.0027 against a run-to-run standard deviation of 0.0146, so there is no container penalty to find. On `sharp`
+both sit at about 0.997.
+
+**What those numbers do show is that the figure itself is not reproducible.** Native `construction_site` varied by 0.0376 across three runs
+with nothing changed, which straddles the harness's hard 0.95 gate: one of the three would have aborted a guarded trial and the other two
+would have passed it. Treat any single RTF reading on that world, including the ones in `known-limitations.md`, as one draw from a wide
+distribution rather than a property of the machine. See [#36](https://github.com/skunal3318/Ramp-Autonomy/issues/36).
+
 ## Requirements
+
+Only needed if you are not using Docker.
 
 ROS2 Jazzy, Gazebo gz-sim 8, and Nav2 (`nav2_controller`, `nav2_lifecycle_manager`, `nav2_velocity_smoother`, `robot_localization`). The MPPI
 critic plugins in `ramp_autonomy_critics` additionally need `libxtensor-dev`.
@@ -99,18 +156,28 @@ python3 arc_turn_followpath_test_ekf.py <out.csv>
 
 ### If the guard refuses to start
 
-`harness_guard.py` enforces a hard real-time-factor floor of 0.95 before any guarded trial, and the full stack does not clear it on ordinary
-hardware: roughly 0.91-0.93 headless and 0.70 with the Gazebo GUI up, on a 12-core laptop with an RTX 3050 running on mains power. So a run can
-abort immediately with:
+`harness_guard.py` enforces a hard real-time-factor floor of 0.95 before any guarded trial. Whether you clear it depends mostly on the world.
+Measured headless on a 12-core laptop with an RTX 3050 on mains, with the full stack and MPPI optimizing throughout:
+
+| world | RTF | against the 0.95 floor |
+|---|---|---|
+| `sharp` | **0.9950** | clears |
+| `construction_site` | **0.9428** | misses |
+
+So a run on the construction site can abort immediately with:
 
 ```
 !! HARNESS GUARD FAILED - DO NOT RUN THE TRIAL
-!! real-time factor 0.91 < 0.95 (simulator cannot keep real time)
+!! real-time factor 0.94 < 0.95 (simulator cannot keep real time)
 ```
 
 That is the guard working, not a broken checkout. `HG_LOW_RTF` will not get you past it, because it relaxes a different, in-run check.
-`headless:=true` helps but is not enough on its own. The cost is this project's own nodes rather than the world or the sensors; see
-`known-limitations.md` for the measurements. Check you are on mains power before anything else, since the same machine on battery runs the
+`headless:=true` helps but is not enough on its own.
+
+An earlier version of this section blamed "this project's own nodes" for the deficit. That was measured and is wrong: removing all four Nav2
+nodes recovers 0.0031, MPPI optimizing costs about 0.001, and the ground-truth poller costs about 0.0003. The construction site itself is the
+difference, and the cost appears only once something processes the scene - `ramp_classifier_node` costs 0.0183 there against 0.0035 on
+`sharp`. `known-limitations.md` has the full working. Check you are on mains power before anything else, since the same machine on battery runs the
 full stack at about half the real-time factor. If you still hit it, please open an issue saying what your machine sustains and whether it was
 plugged in.
 

@@ -1,0 +1,34 @@
+# Note on syntax: unlike .gitignore, a bare `*.log` here matches only the
+# context root, not nested paths. Every pattern meant to apply at any depth
+# needs the `**/` prefix. Without it this image gained 1.4 GB of recorded runs.
+
+# Build output: rebuilt inside the image, and copying it in would shadow it.
+build/
+install/
+log/
+**/__pycache__/
+**/*.pyc
+
+.git/
+.github/
+
+# validation/ itself is deliberately NOT excluded: reproducing a run is most
+# of the reason to want this image, and the analysis scripts live there.
+#
+# Its recorded output is. These mirror .gitignore, so they change nothing for
+# a clean clone and keep a build on a machine that has actually run the suite
+# from shipping gigabytes of someone else's traces.
+**/*.csv
+**/*.log
+**/*.npz
+**/*.json
+**/*.db3
+**/*.bag
+**/*.out
+**/*.err
+**/*.png
+**/*.mp4
+**/*.webm
+recordings/
+**/gui_recordings/
+**/*_logs/
