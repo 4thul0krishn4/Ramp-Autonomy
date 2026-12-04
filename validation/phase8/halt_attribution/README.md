@@ -4,7 +4,8 @@ Answers [#32](https://github.com/skunal3318/Ramp-Autonomy/issues/32).
 
 **All seven HALTs in the published example run are motion stalls.** Each one is
 entered on a confirmed stall, held for exactly 10 s, and left on a slip
-excursion that the restart itself produces. The issue offered two
+excursion that the restart itself produces. The run is pre-persistence-gate
+data; see the note below for what changed. The issue offered two
 explanations and the answer is a third: the CSV's `slip` column cannot report
 a slip HALT at all, for a structural reason rather than an unlucky one.
 
@@ -58,8 +59,19 @@ So the sequence, seven times: **stall confirmed, HALT, cmd_vel ramped to zero,
 10 s later the scan shows displacement so the stall clears, the robot pulls
 away from rest, and the onset slip of that pull-away crosses 0.5 and fires a
 slip HALT.** That restart artefact is the mechanism
-`SLIP_HALT_PERSIST_S`'s own comment describes, and 0.25 s of persistence did
-not filter it here.
+`SLIP_HALT_PERSIST_S`'s own comment describes.
+
+**run12 predates the persistence gate.** It was recorded on the morning of
+2026-09-26; `SLIP_HALT_PERSIST_S` was added that afternoon in the `halt_loop`
+session, whose README opens by carrying this very loop forward from
+`fsm_multiramp`. So the slip HALT in this run is immediate, with nothing to
+filter the onset artefact. On the fixed code the restart no longer re-HALTs:
+across 142 long HALTs in 126 runs, zero relapse
+(`halt_loop/profile_churn.py`, section 6 of that README). Everything else
+here is independent of which state machine was installed - the `slip` column
+reads 0.0 during HALT because the metric is skipped below
+`MIN_COMMANDED_SPEED_RAD_S`, and the recorder undercounts because it samples
+at about 1 Hz.
 
 ## The unloaded arm, independently
 

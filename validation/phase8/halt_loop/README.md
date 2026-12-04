@@ -4,7 +4,7 @@ Carried forward from `validation/phase8/fsm_multiramp/README.md` 7.4: a single H
 It had to be resolved before the attach/detach plugin so a new mechanism does not stack on an unexplained feedback loop.
 
 Tools: `start_stop_repro.py` (start-stop reproduction + instrumentation; `INJECT=1` adds an on-demand optimizer reset per leg), `analyze_halts.py`, `slip_recorder.py`, `slip_episodes.py`,
-`cell_with_recorder.sh`, `persist_ab.sh`, `ab_summary.py`, `synthetic_slip_control.py`, `blocked_wheels_control.py`, `fsm_slip_persist_test.py`, `full_regression.sh`. Backups: `state_machine_node.PRE_PERSIST.py`
+`cell_with_recorder.sh`, `persist_ab.sh`, `ab_summary.py`, `synthetic_slip_control.py`, `blocked_wheels_control.py`, `fsm_slip_persist_test.py`, `full_regression.sh`, `profile_churn.py` (reads the loop and the profile-push cost out of any launch log; section 6). Backups: `state_machine_node.PRE_PERSIST.py`
 (sha 4db40158, before the fix), `state_machine_node.EXP_SLIPENV.py` and `nav2_param_switcher_node.EXP_NOHALTPUSH.py` (experiment copies, never left installed).
 
 ## 1. Diagnosis: what the loop is made of
@@ -80,3 +80,51 @@ episode) and +0.33 s (2 s episode), releasing when the metric clears.
   Physical protection comes from the stability margin, the motion-stall detector (which did catch the obstacle push) and the descent brake. If detecting real traction loss matters (e.g. for a payload that can
   slide), the metric needs a different definition (wheel speed vs measured chassis speed) - a separate item, not attempted here.
 * Not addressed: with a command held into an obstacle the stall detector itself flaps HALT/EXIT every 0.1 s (`run7_blocked/`): a stall-HALT recovery loop that is inherent to re-issuing the command; unrelated to the slip metric.
+
+## 6. Retrospective verification across every run on disk (2026-12-04)
+
+Section 4 verified the fix on 60 interleaved A/B trials. Since then the repository has accumulated 609 launch logs that contain the param
+switcher, and each one records both the HALT triggers and every profile push. `profile_churn.py` reads the loop out of them, so the fix can be
+checked against a sample 18x larger than the one it was accepted on, at no cost in simulation time.
+
+The measurement is the relapse rate: a HALT held at least 5 s is the motion-stall detector's clear window, and the question is whether leaving
+one puts the robot straight back into a slip HALT.
+
+| arm | runs | profile pushes | pushes/run | HALTs held >= 5 s | relapse |
+|---|---|---|---|---|---|
+| code before the fix | 449 | 25358 | 56.5 | 954 | 899 (**94 %**) |
+| `pre/` control arms of section 4's A/B | 34 | 478 | 14.1 | 7 | 7 (**100 %**) |
+| code with the fix | 126 | 1228 | 9.7 | 142 | **0** |
+
+The control arms matter as much as the fixed one: they were recorded *after* the fix with the old state machine deliberately reinstalled, so they
+rule out the possibility that the relapse simply stopped being logged. The detector still finds it at 7 of 7 where the old code is running, and
+0 of 142 where it is not. Profile pushes per run fall 5.8x, which is 5.8x fewer MPPI optimizer resets.
+
+### What this does not fix
+
+**The push ratio is unchanged.** 74 % of pushes were HALT entering and leaving before, 80 % after. The switcher exists to push a profile when the
+robot changes ramp state, and a round trip only does that about three times; everything else it does is HALT. So a run on the fixed code still
+spends roughly 8 of its 10 optimizer resets on HALT, each one zeroing MPPI's control sequence. The absolute count is 5.8x smaller, the proportion
+is not, and the two short-HALT flap patterns are still visible in the logs - three pushes inside 0.2 s, `flat`/`halt`/`flat`, which is the FSM
+deciding HALT on one 10 Hz tick and not-HALT on the next. Section 5's note stands: that flap is inherent to re-issuing a command into whatever
+caused the stall, and it is what is left of [#9](https://github.com/skunal3318/Ramp-Autonomy/issues/9).
+
+Reading one run:
+
+```bash
+python3 profile_churn.py ../fsm_multiramp/run12_regression/rt_loaded_launch.log
+```
+
+The two round trips recorded that day pair up almost exactly, which makes the contrast tighter than the aggregate above. Same world, same
+payload, hours apart, the fix the only difference:
+
+| | run12, 08:43, no gate | run9, 18:49, gate installed |
+|---|---|---|
+| profile pushes | 48 | 32 |
+| HALTs held >= 5 s | 7 | 8 |
+| first four stall HALTs begin at | t+70.0, 148.5, 163.7, 178.8 | t+69.9, 147.2, 162.4, 177.6 |
+| held | 10.0-10.1 s | 10.0-10.1 s |
+| relapse | **7 of 7** | **0 of 8** |
+
+The stalls themselves are untouched - same places, same count, same 10 s clear window. Only the restart out of them changed. The one flap burst
+left in run9 (nine pushes in 2.0 s at t+338.9) is the residual described above.
