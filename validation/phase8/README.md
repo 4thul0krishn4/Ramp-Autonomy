@@ -58,6 +58,7 @@ Root-caused and fixed:
 | `crest_freeze/` | The loaded robot's "cannot cross the crest" freeze |
 | `fsm_multiramp/` | Multi-ramp state machine: root cause, fix, live verification |
 | `halt_loop/` | The HALT/recovery self-reinforcement loop |
+| `rtf_variance/` | What the real-time factor actually is over ten runs per world, and what the variance is not ([#36](https://github.com/skunal3318/Ramp-Autonomy/issues/36)) |
 | `ekf_validation/` | EKF fusion against ground truth |
 | `construction_site_descent/` | Descent and turnaround on `construction_site.sdf` |
 | `delivery/` | Detach mechanism decision, and its real-time factor dry run |

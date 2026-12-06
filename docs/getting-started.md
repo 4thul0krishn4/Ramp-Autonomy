@@ -173,23 +173,27 @@ python3 arc_turn_followpath_test_ekf.py <out.csv>
 
 ### If the guard refuses to start
 
-`harness_guard.py` enforces a hard real-time-factor floor of 0.95 before any guarded trial. Whether you clear it depends mostly on the world.
-Measured headless on a 12-core laptop with an RTX 3050 on mains, with the full stack and MPPI optimizing throughout:
+`harness_guard.py` enforces a hard real-time-factor floor of 0.95 before any guarded trial. Ten runs per world on a 12-core laptop with an
+RTX 3050, headless on mains, full stack, each run a fresh launch with the host cleaned before and after:
 
-| world | RTF | against the 0.95 floor |
-|---|---|---|
-| `sharp` | **0.9950** | clears |
-| `construction_site` | **0.9428** | misses |
+| world | median RTF | range over 10 runs | against the 0.95 floor |
+|---|---|---|---|
+| `sharp` | **0.9987** | 0.9975-0.9993 | clears, 10 of 10 |
+| `construction_site` | **0.9755** | 0.9691-0.9818 | clears, 10 of 10 |
 
-So a run on the construction site can abort immediately with:
+**Measure before you conclude anything.** An earlier version of this section said the construction site misses the floor, on the strength of a
+single reading of 0.9428. That reading did not recur in any of ten runs. If you see an abort like
 
 ```
 !! HARNESS GUARD FAILED - DO NOT RUN THE TRIAL
 !! real-time factor 0.94 < 0.95 (simulator cannot keep real time)
 ```
 
-That is the guard working, not a broken checkout. `HG_LOW_RTF` will not get you past it, because it relaxes a different, in-run check.
-`headless:=true` helps but is not enough on its own.
+take it seriously but repeat it, because one low reading is not evidence that your machine is too slow. `HG_LOW_RTF` will not get you past it,
+because it relaxes a different, in-run check. `headless:=true` helps but is not enough on its own.
+
+The most common real cause is something else still running. The guard refuses to launch on a host that already has a simulator on it, including
+one inside a container, so read what it prints rather than only its exit status.
 
 An earlier version of this section blamed "this project's own nodes" for the deficit. That was measured and is wrong: removing all four Nav2
 nodes recovers 0.0031, MPPI optimizing costs about 0.001, and the ground-truth poller costs about 0.0003. The construction site itself is the

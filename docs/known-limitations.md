@@ -29,13 +29,25 @@ round" status as of 2026-09-20, plus later items opened since.
 
 - **The HALT/recovery push loop.** Every state change while the robot is moving pushes a new MPPI parameter profile and resets the optimizer.
   Under load, a HALT recovery can trigger a state change that re-triggers the condition that caused the HALT, observed once as a 75-HALT thrash
-  (84 `halt_mode`/`flat_mode` push pairs in one run). Understood, not fixed.
+  (84 `halt_mode`/`flat_mode` push pairs in one run). **The loop is fixed.** A 0.25 s persistence gate on the slip HALT took the relapse rate -
+  leaving a HALT held at least 5 s and going straight back into a slip HALT - from 899 of 954 to 0 of 142, measured across every launch log in
+  the repository, with the old state machine reinstalled on 34 control runs still showing it at 7 of 7 (`validation/phase8/halt_loop/`, section
+  6). What is not fixed is the cost: 80 % of profile pushes are still HALT entering and leaving, and each one resets MPPI's optimizer.
 - **The real-time factor deficit is the construction site, not the stack.** `harness_guard.py`'s `MIN_RTF` is a hard gate of 0.95, checked before
-  every guarded trial. Measured on a 12-core laptop with an RTX 3050, on mains power, with the real bringup:
-  - `world:=sharp`, full stack, MPPI optimizing throughout: **0.9950** (0.9938-0.9969 over three windows). Idle, **0.9961**.
-  - `world:=construction_site`, full stack, idle: **0.9428** (0.9402-0.9464).
+  every guarded trial. Measured on a 12-core laptop with an RTX 3050, on mains power, with the real bringup. Ten runs per world, each a fresh launch with the host cleaned before and after, three 5 s windows per run
+  (`validation/phase8/rtf_variance/`, 2026-12-06):
 
-  So the floor is cleared on the ramp worlds and missed on the construction site, 0.053 apart on the same host.
+  | world | median | range over 10 runs | run-to-run sd | runs below 0.95 |
+  |---|---|---|---|---|
+  | `sharp` | **0.9987** | 0.9975-0.9993 | 0.0006 | 0 of 10 |
+  | `construction_site` | **0.9755** | 0.9691-0.9818 | 0.0035 | 0 of 10 |
+
+  So the floor is cleared on both, 0.023 apart on the same host. **Earlier versions of this entry quoted 0.9950 and 0.9428, one measurement
+  each.** The construction-site figure was the low outlier of its distribution: 0.9428 did not recur in any of ten runs, and the gap it implied
+  (0.053) is more than twice the measured one. Treat any single RTF reading as one draw; the ten-run spread on the expensive world is 0.0127,
+  and on `sharp` 0.0018, so the variance is the world's, not the host's. Thermal and frequency scaling were tested and are not the cause - over
+  30 windows the package ran 69-84 C and the mean core clock swung 1689-3536 MHz with no relationship to RTF (r = +0.11 and -0.18). See
+  [#36](https://github.com/skunal3318/Ramp-Autonomy/issues/36).
 
   **Two earlier versions of this entry were wrong about why.** The first blamed this project's own nodes, "dominated by one unthrottled
   publisher", meaning the `/joint_states` to `/wheel_slip` chain. The second, after that was measured and failed, blamed `controller_server`.
@@ -49,10 +61,12 @@ round" status as of 2026-09-20, plus later items opened since.
   open space - that mechanism is the obvious reading but was not itself measured. Perception does not account for all 0.053 alone; the other
   nodes were not separated individually on that world.
 
-  The practical consequences: guarded trials pass on the ramp worlds, including [#28](https://github.com/skunal3318/Ramp-Autonomy/issues/28);
-  guarded trials on the construction site cannot pass `verify()` at all, since `MIN_RTF` is a module constant with no environment override,
-  which blocks the re-record [#32](https://github.com/skunal3318/Ramp-Autonomy/issues/32) needs. [#5](https://github.com/skunal3318/Ramp-Autonomy/issues/5)
-  is the issue that owns the remedy, and it is framed around making the world cheaper when the largest identified contributor is a subscriber.
+  The practical consequences, as re-measured: guarded trials pass on the ramp worlds, including
+  [#28](https://github.com/skunal3318/Ramp-Autonomy/issues/28), and they pass on the construction site too - all ten runs cleared the floor.
+  An earlier version of this paragraph said they "cannot pass `verify()` at all", which followed from the single 0.9428 reading and is wrong.
+  `MIN_RTF` is still a module constant with no environment override, so a genuinely slow host has no way past it, but that is a separate
+  complaint from the world being too expensive. [#5](https://github.com/skunal3318/Ramp-Autonomy/issues/5) owns the per-node attribution of
+  the 0.023 that does separate the two worlds.
 
   Note that every earlier figure in `validation/phase8/slip_rate/`, including `attribute_rtf.py`'s per-node ladder, was taken on
   `ramp_world_sharp`. Those numbers are correct for that world and were being read as though they described the stack generally.
