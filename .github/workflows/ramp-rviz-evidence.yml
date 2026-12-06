@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 3
+          fetch-depth: 0
           persist-credentials: false
       - name: Select and verify source commit
         run: |
@@ -44,14 +44,15 @@ jobs:
           export GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           export GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1="$RUNNER_TEMP/ramp-source"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
-          test "$(git rev-parse HEAD^)" = "$RAMP_FEATURE"
-          test "$(git rev-parse HEAD^^)" = "$RAMP_BASE"
+          git merge-base --is-ancestor "$RAMP_FEATURE" HEAD
+          test "$(git rev-parse "$RAMP_FEATURE^")" = "$RAMP_BASE"
+          runner_files=$(git diff --name-only "$RAMP_FEATURE" HEAD)
           while IFS= read -r path; do
             case "$path" in
               .github/workflows/ramp-rviz-evidence.yml|.github/verification/ramp_rviz_smoke.py) ;;
               *) printf 'Unexpected runner-only diff: %s\n' "$path"; exit 1 ;;
             esac
-          done < <(git diff --name-only "$RAMP_FEATURE" HEAD)
+          done <<< "$runner_files"
           if [[ "$MODE" == baseline ]]; then selected="$RAMP_BASE"; else selected="$RAMP_FEATURE"; fi
           git worktree add --detach "$RUNNER_TEMP/ramp-source" "$selected"
           git -C "$RUNNER_TEMP/ramp-source" log -1 --format='%H %s' | tee evidence/source.txt
@@ -72,6 +73,10 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           export CMAKE_BUILD_PARALLEL_LEVEL=2
           cd "$RUNNER_TEMP/ramp-source"
+          # The selected SHAs install these directories, but Git omits them
+          # when empty. mkdir does not replace the feature's tracked RViz config.
+          mkdir -p src/ramp_autonomy_description/config src/ramp_autonomy_gazebo/models \
+            src/ramp_autonomy_bringup/config
           colcon build --symlink-install --executor sequential --event-handlers console_direct+ \
             2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
       - name: Check launch and capture live RViz
