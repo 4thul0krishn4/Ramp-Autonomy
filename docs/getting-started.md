@@ -22,8 +22,8 @@ docker run --rm -it ramp-autonomy ros2 launch ramp_autonomy_bringup ramp_autonom
 
 The validation suite is in the image at `/ws/validation`, so a recorded run can be reproduced inside it.
 
-**Headless only, out of the box.** The GUI needs a GPU and an X socket from the host, which is a host-specific problem this image does not
-try to solve:
+**Headless only, out of the box.** Anything that opens a window - the Gazebo GUI, or `rviz:=true` - needs a GPU and an X socket from the host,
+which is a host-specific problem this image does not try to solve:
 
 ```bash
 xhost +local:docker
