@@ -133,9 +133,10 @@
          -base_height/2 - mir_base_bottom_gap*(base_height/mir_base_z): the mesh's own local origin sits mir_base_bottom_gap below the box's bottom face (not
          bottom-anchored at its own origin like the Husky meshes were - see mir_base_bottom_gap's own comment above), so that gap is scaled and added on top of
          the usual half-height shift to land the mesh flush with base_link's box collision, which is centered on base_link's own origin. -->
+    <!-- Use file URIs for both mesh resources so RViz can resolve them as well as Gazebo. -->
     <visual>
       <origin xyz="0 0 ${-base_height/2 - mir_base_bottom_gap*(base_height/mir_base_z)}" rpy="0 0 0"/>
-      <geometry><mesh filename="$(find ramp_autonomy_description)/meshes/mir100/mir_100_base.stl" scale="${base_length/mir_base_x} ${base_width/mir_base_y} ${base_height/mir_base_z}"/></geometry>
+      <geometry><mesh filename="file://$(find ramp_autonomy_description)/meshes/mir100/mir_100_base.stl" scale="${base_length/mir_base_x} ${base_width/mir_base_y} ${base_height/mir_base_z}"/></geometry>
       <material name="mir_white"/>
     </visual>
     <collision>
@@ -415,7 +416,7 @@
            <cylinder> primitive (defaults to a z axis) that needed the 90 deg roll the collision geometry below still uses. -->
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="$(find ramp_autonomy_description)/meshes/mir100/wheel.stl" scale="${wheel_radius/mir_wheel_r} ${wheel_width/mir_wheel_w} ${wheel_radius/mir_wheel_r}"/></geometry>
+        <geometry><mesh filename="file://$(find ramp_autonomy_description)/meshes/mir100/wheel.stl" scale="${wheel_radius/mir_wheel_r} ${wheel_width/mir_wheel_w} ${wheel_radius/mir_wheel_r}"/></geometry>
         <material name="mir_dark_grey"/>
       </visual>
       <collision>
