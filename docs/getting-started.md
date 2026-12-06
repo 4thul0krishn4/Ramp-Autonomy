@@ -113,13 +113,29 @@ ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py \
 ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py world:=construction_site payload_mass:=100.0
 ```
 
-Watch `/ramp_state`, `/stability_margin`, and `/wheel_slip` with `ros2 topic echo` or RViz to see the state machine react as the robot crosses a
+Watch `/ramp_state`, `/stability_margin`, and `/wheel_slip` with `ros2 topic echo` to see the state machine react as the robot crosses a
 ramp.
 
 If the Gazebo GUI client crashes on your setup (a `libpthread.so.0: undefined symbol: __libc_pthread_init` symbol clash from a snap-packaged GTK
 library on `LD_LIBRARY_PATH` is the specific case this project hit), add `headless:=true`. Physics, sensors, and every topic/bridge work
 identically either way - you just don't get a 3D view. `visualization/run_live_gui.sh` wraps the environment fix (`unset GTK_PATH
 GTK_EXE_PREFIX`) that resolves it when the GUI is needed.
+
+### Watch the stack in RViz
+
+From the sourced workspace, start RViz on a machine with a graphical session:
+
+```bash
+ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py world:=sharp headless:=true rviz:=true
+```
+
+`headless:=true` hides only the Gazebo client; RViz still opens. The view uses the `odom` frame and shows the robot model, TF tree,
+and both LiDARs. The orange `/scan` is rolled 90° for ramp profiling, so its scan plane is vertical with respect to the robot.
+The cyan `/scan_360` is the level-mounted obstacle scan.
+
+The green arrows are recent poses from `/odometry/filtered`, not a planned route. During a `FollowPath` goal, the magenta line shows the
+portion of the requested path that MPPI is currently using (`/transformed_global_plan`). It is not a global planner output. RViz and MPPI
+plan visualization are both off unless you opt in.
 
 ## Launch arguments
 
@@ -132,6 +148,7 @@ GTK_EXE_PREFIX`) that resolves it when the GUI is needed.
 | `cargo_mode` | `secured` | `loose` makes the payload a free rigid body from spawn - a demo mode, never used by any validated test; see `results.md` |
 | `spawn_x`/`spawn_y`/`spawn_z` | `1.0`/`0.0`/`0.23` | robot spawn pose |
 | `headless` | `false` | `true` runs the Gazebo server only, no GUI |
+| `rviz` | `false` | `true` opens the live RViz view and enables MPPI plan visualization; independent of `headless` |
 
 ## Running the validation suite
 

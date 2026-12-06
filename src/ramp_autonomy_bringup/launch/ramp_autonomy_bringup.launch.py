@@ -58,6 +58,22 @@ def generate_launch_description():
         'headless', default_value='false',
         description='Passed through to ramp_world.launch.py - see its own description.'
     )
+    rviz_arg = DeclareLaunchArgument(
+        'rviz', default_value='false', choices=['true', 'false'],
+        description='Open RViz and enable MPPI plan visualization.'
+    )
+    use_rviz = LaunchConfiguration('rviz')
+    rviz_config = os.path.join(
+        get_package_share_directory('ramp_autonomy_bringup'), 'config', 'ramp_autonomy.rviz'
+    )
+    rviz = Node(
+        package='rviz2',
+        executable='rviz2',
+        arguments=['-d', rviz_config],
+        parameters=[{'use_sim_time': True}],
+        condition=IfCondition(use_rviz),
+        output='screen',
+    )
 
     # NOTE: Command(...) returns a substitution that launch_ros will try to
     # YAML-parse by default - for a big XML blob like robot_description that
@@ -143,7 +159,8 @@ def generate_launch_description():
         package='nav2_controller',
         executable='controller_server',
         output='screen',
-        parameters=[nav2_params_file],
+        # On Jazzy, MPPI publishes /transformed_global_plan only with visualization enabled.
+        parameters=[nav2_params_file, {'FollowPath.visualize': ParameterValue(use_rviz, value_type=bool)}],
         # controller_server publishes velocity commands on the relative topic
         # "cmd_vel" by default. Phase 6: rather than sending that straight to
         # the robot, it now goes to cmd_vel_nav first, which velocity_smoother
@@ -201,6 +218,7 @@ def generate_launch_description():
         spawn_y_arg,
         spawn_z_arg,
         headless_arg,
+        rviz_arg,
         robot_state_publisher,
         world,
         state_machine,
@@ -215,4 +233,5 @@ def generate_launch_description():
         nav2_lifecycle_manager,
         nav2_param_switcher,
         payload_delivery,
+        rviz,
     ])

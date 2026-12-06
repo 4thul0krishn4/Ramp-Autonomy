@@ -1,0 +1,108 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+      Plane Cell Count: 24
+      Reference Frame: <Fixed Frame>
+    - Class: rviz_default_plugins/RobotModel
+      Description Source: Topic
+      Description Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Name: Robot Model
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: false
+    - Class: rviz_default_plugins/LaserScan
+      Color: 255; 157; 61
+      Color Transformer: FlatColor
+      Enabled: true
+      Name: Ramp LiDAR (rolled)
+      Size (m): 0.04
+      Style: Flat Squares
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan
+    - Class: rviz_default_plugins/LaserScan
+      Color: 56; 218; 239
+      Color Transformer: FlatColor
+      Enabled: true
+      Name: Obstacle LiDAR (360 degrees)
+      Size (m): 0.04
+      Style: Flat Squares
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan_360
+    - Angle Tolerance: 0.15
+      Class: rviz_default_plugins/Odometry
+      Covariance:
+        Value: false
+      Enabled: true
+      Keep: 500
+      Name: Filtered Odometry Trail
+      Position Tolerance: 0.15
+      Shape:
+        Color: 104; 228; 133
+        Head Length: 0.06
+        Head Radius: 0.07
+        Shaft Length: 0.08
+        Shaft Radius: 0.035
+        Value: Arrow
+      Topic:
+        Depth: 10
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /odometry/filtered
+    - Class: rviz_default_plugins/Path
+      Color: 239; 96; 236
+      Enabled: true
+      Line Style: Billboards
+      Line Width: 0.045
+      Name: FollowPath Plan (MPPI)
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.03
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /transformed_global_plan
+  Enabled: true
+  Global Options:
+    Background Color: 28; 31; 36
+    Fixed Frame: odom
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 8
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.3
+      Pitch: 0.55
+      Target Frame: base_footprint
+      Yaw: 5.3
