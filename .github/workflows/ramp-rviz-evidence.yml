@@ -1,0 +1,107 @@
+name: Ramp RViz #12 evidence (fork only)
+
+on:
+  push:
+    branches: [verify/ramp-rviz-trail]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.repository == '4thul0krishn4/Ramp-Autonomy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [rviz, default, baseline]
+    # Official ROS Jazzy ros-base image on Ubuntu Noble, pinned to its OCI index.
+    container:
+      image: ros:jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+    defaults:
+      run:
+        shell: bash
+    env:
+      MODE: ${{ matrix.mode }}
+      RAMP_BASE: 69d1ebdcddcb97e0099a996fd7041896fa2cf61e
+      RAMP_FEATURE: a93b2f3b437fdee01bbca8a17331599ea62fc965
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      QT_QPA_PLATFORM: xcb
+      QT_X11_NO_MITSHM: '1'
+      ROS_DOMAIN_ID: '51'
+      GZ_PARTITION: ramp-rviz-smoke
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select and verify source commit
+        run: |
+          # Checkout's temporary HOME does not carry into the container shell.
+          # Trust only these two paths, and only for Git commands in this step.
+          export GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          export GIT_CONFIG_KEY_1=safe.directory GIT_CONFIG_VALUE_1="$RUNNER_TEMP/ramp-source"
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          git merge-base --is-ancestor "$RAMP_FEATURE" HEAD
+          test "$(git rev-parse "$RAMP_FEATURE^")" = "$RAMP_BASE"
+          runner_files=$(git diff --name-only "$RAMP_FEATURE" HEAD)
+          while IFS= read -r path; do
+            case "$path" in
+              .github/workflows/ramp-rviz-evidence.yml|.github/verification/ramp_rviz_smoke.py) ;;
+              *) printf 'Unexpected runner-only diff: %s\n' "$path"; exit 1 ;;
+            esac
+          done <<< "$runner_files"
+          if [[ "$MODE" == baseline ]]; then selected="$RAMP_BASE"; else selected="$RAMP_FEATURE"; fi
+          git worktree add --detach "$RUNNER_TEMP/ramp-source" "$selected"
+          git -C "$RUNNER_TEMP/ramp-source" log -1 --format='%H %s' | tee evidence/source.txt
+      - name: Install declared runtime and build dependencies
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          apt-get -o Acquire::Retries=3 update
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libxtensor-dev xvfb xauth mesa-utils libgl1-mesa-dri xdotool x11-utils \
+            imagemagick procps ros-jazzy-tf2-ros-py
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths "$RUNNER_TEMP/ramp-source/src" --ignore-src --rosdistro jazzy -y \
+            --skip-keys libxtensor-dev
+          dpkg-query -W 'ros-jazzy-*' > evidence/ros-packages.txt
+          df -h .
+      - name: Build selected checkout
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          export CMAKE_BUILD_PARALLEL_LEVEL=2
+          cd "$RUNNER_TEMP/ramp-source"
+          # The selected SHAs install these directories, but Git omits them
+          # when empty. mkdir does not replace the feature's tracked RViz config.
+          mkdir -p src/ramp_autonomy_description/config src/ramp_autonomy_gazebo/models \
+            src/ramp_autonomy_bringup/config
+          colcon build --symlink-install --executor sequential --event-handlers console_direct+ \
+            2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
+      - name: Check launch and capture live RViz
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source "$RUNNER_TEMP/ramp-source/install/setup.bash"
+          export ROS_LOG_DIR="$RUNNER_TEMP/ramp-ros-logs"
+          ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py --show-args \
+            > evidence/launch-args.txt
+          xvfb-run -a -s '-screen 0 1440x1000x24 +extension GLX -nolisten tcp' bash -e -o pipefail -c '
+            glxinfo -B | tee evidence/glxinfo.txt
+            args=(world:=sharp headless:=true)
+            if [[ "$MODE" == rviz ]]; then args+=(rviz:=true); fi
+            setsid ros2 launch ramp_autonomy_bringup ramp_autonomy_bringup.launch.py "${args[@]}" \
+              > evidence/launch.log 2>&1 &
+            launch_pid=$!
+            trap '\''kill -INT -- "-$launch_pid" 2>/dev/null || true; wait "$launch_pid" || true'\'' EXIT
+            timeout 220s python3 -u .github/verification/ramp_rviz_smoke.py "$MODE" evidence \
+              2>&1 | tee evidence/smoke.log
+          '
+      - name: Upload run evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ramp-rviz-12-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 3
