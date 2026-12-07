@@ -110,8 +110,12 @@ from std_msgs.msg import String
 
 # Which ramp_mppi_params.yaml profile applies in each FSM state.
 # HALT maps to halt_mode (max_vel_x/max_vel_theta = 0.0) rather than
-# reusing ramp_mode, so a stability halt is enforced by the planner
-# itself and doesn't rely solely on /cmd_vel_scale having a consumer.
+# reusing ramp_mode. Originally for planner-side enforcement, back when
+# /cmd_vel_scale had no consumer - cmd_vel_watchdog_node.py owns that now
+# and ignores MPPI's output entirely during HALT. The push still matters
+# because it winds MPPI, and so OPEN_LOOP velocity_smoother, down to
+# zero: leaving HALT then resumes from zero instead of handing back a
+# stale pre-HALT command in one tick. See issue #9.
 #
 # ASCENT and DESCENT split into separate profiles (both used to share
 # ramp_mode) as part of the cross-track-error fix: two live-tested

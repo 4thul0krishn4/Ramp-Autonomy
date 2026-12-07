@@ -30,9 +30,11 @@ round" status as of 2026-09-20, plus later items opened since.
 - **The HALT/recovery push loop.** Every state change while the robot is moving pushes a new MPPI parameter profile and resets the optimizer.
   Under load, a HALT recovery can trigger a state change that re-triggers the condition that caused the HALT, observed once as a 75-HALT thrash
   (84 `halt_mode`/`flat_mode` push pairs in one run). **The loop is fixed.** A 0.25 s persistence gate on the slip HALT took the relapse rate -
-  leaving a HALT held at least 5 s and going straight back into a slip HALT - from 899 of 954 to 0 of 142, measured across every launch log in
+  leaving a HALT held at least 5 s and going straight back into a slip HALT - from 899 of 933 to 0 of 163, measured across every launch log in
   the repository, with the old state machine reinstalled on 34 control runs still showing it at 7 of 7 (`validation/phase8/halt_loop/`, section
-  6). What is not fixed is the cost: 80 % of profile pushes are still HALT entering and leaving, and each one resets MPPI's optimizer.
+  6). What is not fixed is the cost: 77 % of profile pushes are still HALT entering and leaving, and each one resets MPPI's optimizer. Debouncing
+  the push is not the cheap fix it looks like - `velocity_smoother` runs OPEN_LOOP, so that push is also what winds it down to zero while the
+  robot stops, and withholding it moves a velocity step to the HALT exit (section 7).
 - **The real-time factor deficit is the construction site, not the stack.** `harness_guard.py`'s `MIN_RTF` is a hard gate of 0.95, checked before
   every guarded trial. Measured on a 12-core laptop with an RTX 3050, on mains power, with the real bringup. Ten runs per world, each a fresh launch with the host cleaned before and after, three 5 s windows per run
   (`validation/phase8/rtf_variance/`, 2026-12-06):

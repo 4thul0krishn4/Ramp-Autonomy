@@ -4,7 +4,7 @@ Carried forward from `validation/phase8/fsm_multiramp/README.md` 7.4: a single H
 It had to be resolved before the attach/detach plugin so a new mechanism does not stack on an unexplained feedback loop.
 
 Tools: `start_stop_repro.py` (start-stop reproduction + instrumentation; `INJECT=1` adds an on-demand optimizer reset per leg), `analyze_halts.py`, `slip_recorder.py`, `slip_episodes.py`,
-`cell_with_recorder.sh`, `persist_ab.sh`, `ab_summary.py`, `synthetic_slip_control.py`, `blocked_wheels_control.py`, `fsm_slip_persist_test.py`, `full_regression.sh`, `profile_churn.py` (reads the loop and the profile-push cost out of any launch log; section 6). Backups: `state_machine_node.PRE_PERSIST.py`
+`cell_with_recorder.sh`, `persist_ab.sh`, `ab_summary.py`, `synthetic_slip_control.py`, `blocked_wheels_control.py`, `fsm_slip_persist_test.py`, `full_regression.sh`, `profile_churn.py` (reads the loop and the profile-push cost out of any launch log; section 6), `halt_exit_risk.py` (what debouncing the push would suppress, and what leaving a HALT costs; section 7). Backups: `state_machine_node.PRE_PERSIST.py`
 (sha 4db40158, before the fix), `state_machine_node.EXP_SLIPENV.py` and `nav2_param_switcher_node.EXP_NOHALTPUSH.py` (experiment copies, never left installed).
 
 ## 1. Diagnosis: what the loop is made of
@@ -81,7 +81,7 @@ episode) and +0.33 s (2 s episode), releasing when the metric clears.
   slide), the metric needs a different definition (wheel speed vs measured chassis speed) - a separate item, not attempted here.
 * Not addressed: with a command held into an obstacle the stall detector itself flaps HALT/EXIT every 0.1 s (`run7_blocked/`): a stall-HALT recovery loop that is inherent to re-issuing the command; unrelated to the slip metric.
 
-## 6. Retrospective verification across every run on disk (2026-12-04)
+## 6. Retrospective verification across every run on disk (2026-12-04, re-swept 2026-12-07)
 
 Section 4 verified the fix on 60 interleaved A/B trials. Since then the repository has accumulated 609 launch logs that contain the param
 switcher, and each one records both the HALT triggers and every profile push. `profile_churn.py` reads the loop out of them, so the fix can be
@@ -92,19 +92,23 @@ one puts the robot straight back into a slip HALT.
 
 | arm | runs | profile pushes | pushes/run | HALTs held >= 5 s | relapse |
 |---|---|---|---|---|---|
-| code before the fix | 449 | 25358 | 56.5 | 954 | 899 (**94 %**) |
+| code before the fix | 436 | 25241 | 57.9 | 933 | 899 (**96 %**) |
 | `pre/` control arms of section 4's A/B | 34 | 478 | 14.1 | 7 | 7 (**100 %**) |
-| code with the fix | 126 | 1228 | 9.7 | 142 | **0** |
+| code with the fix | 139 | 1345 | 9.7 | 163 | **0** |
 
 The control arms matter as much as the fixed one: they were recorded *after* the fix with the old state machine deliberately reinstalled, so they
 rule out the possibility that the relapse simply stopped being logged. The detector still finds it at 7 of 7 where the old code is running, and
-0 of 142 where it is not. Profile pushes per run fall 5.8x, which is 5.8x fewer MPPI optimizer resets.
+0 of 163 where it is not. Profile pushes per run fall 6.0x, which is 6.0x fewer MPPI optimizer resets.
+
+The arm split is by whether a run predates the persistence gate, which the file mtimes date to the middle of 2026-09-26. The 2026-12-07
+re-sweep moved 13 runs from the pre-fix arm to the fixed one against the first pass; none of them held a relapsing long HALT, so the relapse
+count is the same 899 either way.
 
 ### What this does not fix
 
-**The push ratio is unchanged.** 74 % of pushes were HALT entering and leaving before, 80 % after. The switcher exists to push a profile when the
+**The push ratio is unchanged.** 74 % of pushes were HALT entering and leaving before, 77 % after. The switcher exists to push a profile when the
 robot changes ramp state, and a round trip only does that about three times; everything else it does is HALT. So a run on the fixed code still
-spends roughly 8 of its 10 optimizer resets on HALT, each one zeroing MPPI's control sequence. The absolute count is 5.8x smaller, the proportion
+spends roughly 3 of every 4 optimizer resets on HALT, each one zeroing MPPI's control sequence. The absolute count is 6.0x smaller, the proportion
 is not, and the two short-HALT flap patterns are still visible in the logs - three pushes inside 0.2 s, `flat`/`halt`/`flat`, which is the FSM
 deciding HALT on one 10 Hz tick and not-HALT on the next. Section 5's note stands: that flap is inherent to re-issuing a command into whatever
 caused the stall, and it is what is left of [#9](https://github.com/skunal3318/Ramp-Autonomy/issues/9).
@@ -128,3 +132,47 @@ payload, hours apart, the fix the only difference:
 
 The stalls themselves are untouched - same places, same count, same 10 s clear window. Only the restart out of them changed. The one flap burst
 left in run9 (nine pushes in 2.0 s at t+338.9) is the residual described above.
+
+## 7. Why the churn is not just debounced away (2026-12-07)
+
+Section 6 leaves 77 % of pushes on HALT entering and leaving. [#9](https://github.com/skunal3318/Ramp-Autonomy/issues/9) lists debouncing the
+push as the first thing to try, and on the push count alone it looks easy. Of the 450 HALTs on the fixed code with a measurable hold, 224 held
+under 0.3 s, and because each HALT costs two pushes - `halt_mode` and the restore - suppressing those removes a third of every optimizer reset
+without withholding the profile from a single long HALT:
+
+```bash
+python3 halt_exit_risk.py <every post-fix launch log>
+```
+
+| debounce | HALTs suppressed | pushes removed | long HALTs still pushed |
+|---|---|---|---|
+| 0.3 s | 224 of 450 | 448 of 1345 (33 %) | 163 of 163 |
+| 1.0 s | 250 of 450 | 500 of 1345 (37 %) | 163 of 163 |
+| 3.0 s | 259 of 450 | 518 of 1345 (39 %) | 163 of 163 |
+
+The curve is flat past 0.3 s, so a longer window buys nothing.
+
+**What the push count misses is what the push is now for.** `velocity_smoother` runs `feedback: OPEN_LOOP` (`nav2_params.yaml`), so it tracks its
+own last output rather than the robot. During HALT `cmd_vel_watchdog_node.py` stops forwarding `cmd_vel_gated_in` entirely and ramps the actuation
+down itself, which means the only thing winding the smoother down is `halt_mode` making MPPI plan zeros. Withhold the push and the smoother sits
+at the pre-HALT command for the whole HALT, then hands it straight back in one tick on exit - the same instant velocity step that made the
+first watchdog version measurably worse than no watchdog at all (see `cmd_vel_watchdog_node.py`'s docstring), moved from the entry to the exit.
+
+That bounds the debounce too, because the watchdog's own ramp runs at 2.0 m/s^2: by 0.3 s it has already taken up to 0.6 m/s off the actuation
+while the smoother has not moved, so withholding the push roughly doubles the step at exit. And that is the band where the exit is already
+unreliable:
+
+| hold | n | fresh slip HALT within 1 s of the exit | within 3 s |
+|---|---|---|---|
+| < 0.3 s | 224 | 29 (13 %) | 60 (27 %) |
+| 0.3 - 1 s | 26 | 0 | 0 |
+| 1 - 5 s | 37 | 0 | 0 |
+| >= 5 s | 163 | 0 | 0 |
+
+This is partly definitional - a HALT that re-fires immediately is short by construction - but it is the band a debounce acts on, and every band
+above it is clean.
+
+So the ordering in the issue is backwards. The thing to test first is the smoother: `feedback: CLOSED_LOOP` reading `/odometry/filtered` would let
+it resume from the robot's actual velocity, which removes the exit step whether or not `halt_mode` is pushed, and only then does dropping the HALT
+push entirely become available - all 1042 of them. It has to read the filtered topic rather than `odom`, whose yaw is slip-corrupted (`ekf.yaml`),
+and it changes smoothing in every state rather than only HALT, so it needs its own A/B on the live stack. Nothing in this section is a code change.

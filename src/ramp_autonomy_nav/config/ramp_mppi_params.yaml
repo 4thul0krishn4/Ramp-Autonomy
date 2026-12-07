@@ -183,13 +183,12 @@ transition_mode:
   path_align_offset: 20
 
 halt_mode:
-  # Added for phase 3 (not in the original placeholder set): HALT needs a
-  # real, planner-enforced zero, not just a guess. /cmd_vel_scale going to
-  # 0.0 (state_machine_node.py) helps only once something consumes that
-  # topic (nothing does yet - see README known gaps); driving MPPI's own
-  # vx_max/wz_max to zero makes the controller itself refuse to produce a
-  # moving trajectory regardless of what's upstream, so this is a real
-  # safety value, not a placeholder.
+  # Added for phase 3, when /cmd_vel_scale going to 0.0
+  # (state_machine_node.py) had nothing consuming it and driving MPPI's own
+  # vx_max/wz_max to zero was the only planner-enforced stop. Phase 8 moved
+  # enforcement to cmd_vel_watchdog_node.py, which ignores MPPI's output
+  # during HALT. These zeros still matter: they wind MPPI, and so OPEN_LOOP
+  # velocity_smoother, down so HALT exit resumes from zero. See issue #9.
   max_vel_x: 0.0
   max_vel_theta: 0.0
   heading_tolerance_deg: 3.0
