@@ -101,8 +101,14 @@ Not open questions - documented properties of this project as scoped, with no pl
   steady straight motion from a genuinely blocked chassis, and this project's simulated IMU has no sensor noise to even partially compensate
   for with a bias-subtraction scheme (a real gyro would need one; a 0.05 rad/s simulated bias was shown to mask real freezes in testing).
 - **`cmd_vel_watchdog_node.py` is a single point of failure for stopping the robot.** If it stops running, nothing publishes the robot's
-  actuation topic at all - the robot holds its last command rather than actively stopping. A real answer needs a heartbeat/liveness pattern
-  between it and whatever would need to replace it; not implemented.
+  actuation topic at all - the robot holds its last command rather than actively stopping, because DiffDrive keeps the last command it was
+  given indefinitely. **That is unchanged, and it is the part that matters.** What exists is detection, not a remedy: the watchdog is the only
+  entry in `harness_guard.py`'s `REQUIRED_NODES`, so a guarded trial that loses it is marked not-a-result and `verify()` exits 4. That check
+  used to share a loop with the RTF sampler, which blocks 4 s in `measure_rtf` and then waits 20 s, so a death went unnoticed for up to about
+  24 s; it now runs on its own 0.5 s clock (measured at 0.04 s on a death, worst case 0.5 s). Two gaps remain: nothing acts on the detection,
+  and an ordinary `ros2 launch` outside the harness has no monitor at all. The fix at the right layer is a `command_timeout` on the DiffDrive
+  plugin, requested as [gz-sim #4305](https://github.com/gazebosim/gz-sim/issues/4305); the approach for the simulation side is argued in
+  [#4](https://github.com/skunal3318/Ramp-Autonomy/issues/4).
 - **`/cmd_vel_scale` (from `state_machine_node.py`) has no consumer.** The MPPI profile switch provides an equivalent, planner-enforced speed
   limit per state, so this may be redundant rather than needing its own wiring - an open question for whenever planning work resumes, not a gap
   in what exists today.

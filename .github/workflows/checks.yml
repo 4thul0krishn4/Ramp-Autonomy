@@ -54,6 +54,9 @@ jobs:
       - name: Harness world-detection tests
         run: python -m unittest validation/test_detect_world.py -v
 
+      - name: Harness liveness tests
+        run: python -m unittest validation/test_harness_liveness.py -v
+
       - name: Shell scripts parse
         run: |
           fail=0

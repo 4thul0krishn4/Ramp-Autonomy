@@ -63,6 +63,13 @@ WRAPPER_MARK = 'shell-snapshots'
 # running. Without this check that run would be recorded as a result. See
 # issue #4, where the actual fix, a consumer that times out, is discussed.
 REQUIRED_NODES = ('cmd_vel_watchdog_node',)
+# How often to check that the required nodes are still alive. Deliberately
+# far faster than the RTF sampling it used to share a loop with: that loop
+# blocks 4 s in measure_rtf and then waits `period`, so a watchdog death went
+# unnoticed for about 24 s while the robot kept driving on DiffDrive's last
+# command (#4). missing_nodes() only reads /proc - measured at 5.4 ms a call,
+# so 2 Hz costs about 1 % of one core of twelve.
+LIVENESS_PERIOD_S = 0.5
 
 MAX_IDLE_CPU_PCT = 25.0     # host busy % (all cores) allowed before launching a sim
 MAX_LOAD1_IDLE = 12.0       # sanity cap on 1-min load before launch
@@ -314,10 +321,30 @@ class HealthMonitor:
         self.lost_at = None
         self.lost_nodes = ()
         self._stop = threading.Event()
+        self._lost_lock = threading.Lock()
         self._th = threading.Thread(target=self._run, daemon=True)
+        self._liveness_th = threading.Thread(target=self._watch_nodes, daemon=True)
 
     def start(self):
-        self._th.start(); return self
+        self._th.start()
+        self._liveness_th.start()
+        return self
+
+    def _watch_nodes(self):
+        """Poll required-node liveness on its own clock, not the sampler's."""
+        while not self._stop.is_set():
+            gone = missing_nodes()
+            if gone:
+                with self._lost_lock:
+                    first = self.lost_at is None
+                    if first:
+                        self.lost_at, self.lost_nodes = round(time.time(), 1), gone
+                if first:
+                    print(f'\n{"=" * 72}\n  REQUIRED NODE GONE DURING TRIAL: {", ".join(gone)}\n'
+                          f'  This trial is not a result. See issue #4.\n{"=" * 72}\n',
+                          file=sys.stderr, flush=True)
+                return      # recorded once and never cleared; nothing left to watch
+            self._stop.wait(LIVENESS_PERIOD_S)
 
     def _run(self):
         while not self._stop.is_set():
@@ -325,20 +352,15 @@ class HealthMonitor:
                 self.world = detect_world()
             rtf = measure_rtf(self.world, 4.0)
             self.samples.append((round(time.time(), 1), None if rtf is None else round(rtf, 3), round(load1(), 2)))
-            if self.lost_at is None:
-                gone = missing_nodes()
-                if gone:
-                    self.lost_at, self.lost_nodes = round(time.time(), 1), gone
-                    print(f'\n{"=" * 72}\n  REQUIRED NODE GONE DURING TRIAL: {", ".join(gone)}\n'
-                          f'  This trial is not a result. See issue #4.\n{"=" * 72}\n',
-                          file=sys.stderr, flush=True)
             if self.out:
                 with open(self.out, 'w') as f:
                     json.dump(self.summary(), f)
             self._stop.wait(self.period)
 
     def stop(self):
-        self._stop.set(); self._th.join(timeout=15)
+        self._stop.set()
+        self._th.join(timeout=15)
+        self._liveness_th.join(timeout=5)
         summ = self.summary()
         if self.out:
             with open(self.out, 'w') as f:
