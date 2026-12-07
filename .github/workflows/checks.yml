@@ -51,6 +51,9 @@ jobs:
       - name: Validation plot tests
         run: python -m unittest validation/test_plot_validation_run.py -v
 
+      - name: Harness world-detection tests
+        run: python -m unittest validation/test_detect_world.py -v
+
       - name: Shell scripts parse
         run: |
           fail=0

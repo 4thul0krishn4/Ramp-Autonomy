@@ -102,14 +102,22 @@ def one_run(world, run, writer, handle):
             print(f'run {run}: never reported ready, see {log_path}')
             return []
         time.sleep(SETTLE_S)
+        # Record the world actually measured, not the one asked for. They can
+        # differ, and detect_world returns None rather than guessing when a
+        # second simulator is up (#39).
         detected = hg.detect_world()
+        if detected is None:
+            print(f'run {run}: no single world publishing stats, skipping')
+            return []
+        if detected != world:
+            print(f'run {run}: asked for {world}, measuring {detected}')
         samples = []
         for window in range(WINDOWS):
             before = host_state()
             rtf = hg.measure_rtf(detected, window=WINDOW_S)
             if rtf is None:
                 continue
-            row = {'run': run, 'world': world, 'window': window,
+            row = {'run': run, 'world': detected, 'window': window,
                    'rtf': round(rtf, 4), 't_wall': round(time.time()), **before}
             writer.writerow(row)
             handle.flush()

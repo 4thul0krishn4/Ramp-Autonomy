@@ -44,12 +44,14 @@ which would have made the variance self-inflicted. Two attempts to show that pro
 to make the subject *faster*, which cannot be true - so the hypothesis is neither supported nor refuted here. Both attempts are recorded as
 failures rather than dropped, because the second one did surface something real:
 
-**`harness_guard.detect_world()` picks alphabetically when two worlds publish stats, and says nothing.** It returns `worlds[0]` whenever the
-count is not exactly one, so a measurement taken while any second simulator is up may silently be of the wrong world. That is a plausible
-contributor to inconsistent historical readings and is worth fixing independently of this item.
+**`harness_guard.detect_world()` used to pick alphabetically when two worlds published stats, and say nothing.** It returned `worlds[0]`
+whenever the count was not exactly one, so a measurement taken while any second simulator was up could silently be of the wrong world. Filed as
+[#39](https://github.com/skunal3318/Ramp-Autonomy/issues/39) and fixed: it now returns `None` and names both worlds on stderr, and
+`rtf_repeats.py` records the world it measured rather than the one it was asked for. Verified against two live simulators - a bare
+`measure_rtf()` returns `None` instead of a number, while `measure_rtf('construction_site')` still works for a caller who means one of them.
 
 ## `MIN_RTF`
 
 #36 asked whether a hard gate against a noisy quantity should be a soft warning. On this evidence, leave it: the gate is at 0.95 and the worse
-of the two worlds sits 0.025 above it with a 0.0035 run-to-run sd, so it is not close to firing by chance here. The gate's real weakness is the
-one above - it reads the wrong world's stats if another simulator is running - and relaxing the threshold would hide that rather than fix it.
+of the two worlds sits 0.025 above it with a 0.0035 run-to-run sd, so it is not close to firing by chance here. The weakness worth fixing was the
+one above, reading the wrong world's stats, and that is now fixed; relaxing the threshold would have hidden it rather than fixed it.

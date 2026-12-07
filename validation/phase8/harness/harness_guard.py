@@ -152,13 +152,39 @@ def _gz_stats(world):
     return m('sim_time'), m('real_time')
 
 
-def detect_world():
+_ambiguous_world_warned = False
+
+
+def list_worlds():
+    """Return every world currently publishing stats, sorted."""
     try:
         out = subprocess.run(['gz', 'topic', '-l'], capture_output=True, text=True, timeout=6).stdout
-        worlds = sorted(set(re.findall(r'/world/([^/\s]+)/stats', out)))
-        return worlds[0] if len(worlds) == 1 else (worlds or [None])[0]
+        return sorted(set(re.findall(r'/world/([^/\s]+)/stats', out)))
     except Exception:
-        return None
+        return []
+
+
+def detect_world():
+    """Return the world publishing stats, or None unless there is exactly one.
+
+    Refusing to choose is the point. A second simulator on the host - another
+    trial, or one inside a container - makes any RTF reading ambiguous about
+    which world it describes. This used to return the alphabetically first name
+    whatever the count, so a measurement could silently be of the wrong world
+    and still look like an ordinary number (#39).
+    """
+    global _ambiguous_world_warned
+    worlds = list_worlds()
+    if len(worlds) == 1:
+        return worlds[0]
+    if len(worlds) > 1 and not _ambiguous_world_warned:
+        _ambiguous_world_warned = True
+        sys.stderr.write(
+            f'\n!! {len(worlds)} worlds are publishing stats: {", ".join(worlds)}\n'
+            f'!! Refusing to guess which one to measure. Clean the host and retry.\n'
+            f'!! Pass a world name explicitly if you really mean one of them.\n\n')
+        sys.stderr.flush()
+    return None
 
 
 def measure_rtf(world=None, window=5.0):
