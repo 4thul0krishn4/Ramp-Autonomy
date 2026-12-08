@@ -470,10 +470,9 @@ logs, recordings). All of it regenerates by re-running these scripts.
 that.
 
 > [!WARNING]
-> The guard enforces a hard real-time-factor floor of 0.95, and the full stack does not clear it on ordinary hardware (~0.91-0.93 headless,
-> ~0.70 with the GUI up), so a guarded trial may refuse to start. That is the guard working as designed, not a broken checkout. The cost is this
-> project's own nodes rather than the world or the sensors, and battery power roughly halves it again - see
-> [`known-limitations.md`](docs/known-limitations.md). Please open an issue with what your machine sustains, and say whether it was plugged in.
+> The guard refuses to start a trial if the real-time factor is below 0.95. The construction site cleared that floor in all ten repeat runs on
+> one laptop, headless and on mains power; that does not establish a hardware minimum. If the guard reports a low reading, see
+> [what to check before measuring again](docs/getting-started.md#if-the-guard-refuses-to-start).
 
 </details>
 
@@ -532,8 +531,8 @@ Contributions are welcome - bug reports, independent reproduction, new ramp geom
 
 **New here?** The [good first issues](../../contribute) are real work, not busywork - and two
 of them need no simulator at all. The highest-value ten minutes you can spend is
-[reporting the real-time factor your machine sustains](../../issues/1): the harness enforces a floor this world may no longer clear, and how
-widespread that is across hardware is genuinely unknown.
+[reporting the real-time factor your machine sustains](../../issues/1). Measurements from other machines help establish how often the
+construction site clears the guard's floor across different hardware.
 
 **Have a real robot and a ramp?** See [the sim-to-real collaboration request](../../issues/11). That is the single biggest gap in this project,
 and it is not one I can close in simulation. [docs/hardware-test-plan.md](docs/hardware-test-plan.md) sets out what a first session

@@ -50,10 +50,10 @@ Three runs each on `construction_site`, same machine, same session:
 The difference in means is -0.0027 against a run-to-run standard deviation of 0.0146, so there is no container penalty to find. On `sharp`
 both sit at about 0.997.
 
-**What those numbers do show is that the figure itself is not reproducible.** Native `construction_site` varied by 0.0376 across three runs
-with nothing changed, which straddles the harness's hard 0.95 gate: one of the three would have aborted a guarded trial and the other two
-would have passed it. Treat any single RTF reading on that world, including the ones in `known-limitations.md`, as one draw from a wide
-distribution rather than a property of the machine. See [#36](https://github.com/skunal3318/Ramp-Autonomy/issues/36).
+The three native `construction_site` readings straddled the hard 0.95 floor. In a later headless study on mains power, both `construction_site`
+and `sharp` cleared it in all ten runs on each world. That follow-up did not repeat the container comparison. See the
+[repeat-run measurements](../validation/phase8/rtf_variance/README.md) for the ranges and [#36](https://github.com/skunal3318/Ramp-Autonomy/issues/36)
+for the original comparison. A single low reading is not enough to judge what your machine sustains.
 
 ## Requirements
 
@@ -199,8 +199,8 @@ An earlier version of this section blamed "this project's own nodes" for the def
 nodes recovers 0.0031, MPPI optimizing costs about 0.001, and the ground-truth poller costs about 0.0003. The construction site itself is the
 difference, and the cost appears only once something processes the scene - `ramp_classifier_node` costs 0.0183 there against 0.0035 on
 `sharp`. `known-limitations.md` has the full working. Check you are on mains power before anything else, since the same machine on battery runs the
-full stack at about half the real-time factor. If you still hit it, please open an issue saying what your machine sustains and whether it was
-plugged in.
+full stack at about half the real-time factor. Share your readings in the [RTF reporting thread](https://github.com/skunal3318/Ramp-Autonomy/issues/1),
+including whether you ran headless or with the GUI and whether the machine was on mains power.
 
 ### A note on the recorded data
 
